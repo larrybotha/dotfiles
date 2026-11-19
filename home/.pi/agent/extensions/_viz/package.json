@@ -1,0 +1,11 @@
+{
+  "name": "pi-viz-kit",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@statelyai/inspect": "^0.7.2"
+  },
+  "devDependencies": {
+    "xstate": "^5.33.2"
+  }
+}
