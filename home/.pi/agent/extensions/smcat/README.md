@@ -2,7 +2,7 @@
 
 State-machine-enforced [state-machine-cat](https://state-machine-cat.js.org/)
 (`.smcat`) diagram workflow for pi: validate-gated rendering and embedding.
-The Docker pipeline (native Graphviz + `state-machine-cat`) ships with this
+The host pipeline (`state-machine-cat` + Graphviz) ships with this
 extension in `executors/` — a swappable implementation detail like
 web-search's backend; the workflow itself lives in an XState machine.
 
@@ -17,7 +17,7 @@ render"). This extension puts the workflow in the machine:
 - **Judgment (model-owned, via legal events):** diagram wording, layout
   direction, where to embed, whether an image is wanted, output format via
   `outPath`
-- **IO (executors):** `text.sh` / `svg.sh` (Docker); file reads + embed
+- **IO (executors):** `text.sh` / `svg.sh` (host tools); file reads + embed
   insertion in `embed.ts`
 
 Render and embed are only legal for the **exact source that last passed
@@ -95,25 +95,23 @@ Caveats:
   only; it is not part of the source hash — the same validated bytes may be
   rendered in either direction.
 - `svg`/`dot` are pure-node outputs; `png`/`pdf` require native Graphviz
-  (present in the image).
+  (install with `brew install graphviz`).
 - `color`, `width` and `class` are experimental upstream; renderer support
   varies by output type.
 
-Syntax is pinned to `state-machine-cat@15.0.10` (the Docker image
-`executors/Dockerfile` installs). `SMCAT_IMAGE` can point at a different
-build, whose grammar may differ.
+Syntax is pinned to `state-machine-cat@15.0.10` (package.json). A
+different installed version may support a different grammar.
 
 ## Failure taxonomy
 
 Every failure carries a cause — **diagram** (the source itself: smcat parse
-error) or **infra** (the pipeline around it: Docker build/run, daemon, IO).
+error) or **infra** (the pipeline around it: missing tools, IO).
 Validate failures carry it on `VALIDATE_DONE`; render/embed failures throw
 `{ errors, cause }` from the invoked service (the machine's `failureOf`
 normalizes it). The distinction is enforced end to end:
 
 - executor exit codes: `0` success, `1` invalid diagram, `2` infra
-  (docker-run rc 125/126/127 and unexpected codes map to 2 inside the
-  scripts; usage/file errors and unsupported output extensions are
+  (missing tools and unexpected codes map to 2 inside the scripts; usage/file errors and unsupported output extensions are
   caller-side → 2)
 - machine: diagram failures bump the attempt count (failed validations AND
   diagram-failed renders — the render fix loop gets the same flail stop; the
@@ -128,8 +126,8 @@ normalizes it). The distinction is enforced end to end:
 
 | Tool             | Effect                                                                                                                                                                                                                                                                              |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `smcat_validate` | Validate diagram (Docker `text.sh`), returns the DOT source preview (optional `direction`); moves to `validated`                                                                                                                                                                    |
-| `smcat_render`   | Render validated source to SVG/PNG/PDF (Docker `svg.sh`; format follows outPath; **outPath optional — default is the extension's out dir**, `~/.pi/agent/extensions/smcat/tmp/`, never the project cwd); optional `direction`; returns the path — opening/showing it is left to other tools or the user |
+| `smcat_validate` | Validate diagram (native `text.sh`), returns the DOT source preview (optional `direction`); moves to `validated`                                                                                                                                                                    |
+| `smcat_render`   | Render validated source to SVG/PNG/PDF (native `svg.sh`; format follows outPath; **outPath optional — default is the extension's out dir**, `~/.pi/agent/extensions/smcat/tmp/`, never the project cwd); optional `direction`; returns the path — opening/showing it is left to other tools or the user |
 | `smcat_embed`    | Insert fenced smcat block into Markdown (validated source only); idempotent; optional `after` anchor                                                                                                                                                                                |
 | `smcat_reset`    | Clear state, start over                                                                                                                                                                                                                                                             |
 
@@ -185,12 +183,12 @@ smcat/
   machine.ts    XState machine: states, guards, events, context, invoked
                 render/embed services (typed stubs; wired in index.ts)
   embed.ts      Markdown embed executor (pure file IO) + marker/svgPath helpers
-  test.ts       machine tests — no LLM, no Docker, stubbed services
+  test.ts       machine tests — no LLM, stubbed services
                 (node test.ts)
-  embed.test.ts embed executor tests — no LLM, no Docker (node embed.test.ts)
+  embed.test.ts embed executor tests — no LLM (node embed.test.ts)
   docs/         smcat-language.md — language reference
-  executors/    Docker pipeline (implementation detail, swappable)
-    Dockerfile, text.sh, svg.sh, entrypoint.sh
+  executors/    host pipeline (implementation detail, swappable)
+    text.sh, svg.sh
 ```
 
 ## Executor contract
@@ -206,12 +204,9 @@ Swap the pipeline by replacing `executors/` scripts or pointing
 `SMCAT_EXEC_DIR` at a dir honoring the same contract — machine and tools
 untouched.
 
-Image: `pi-smcat-validate:<hash>` where `<hash>` is the content hash of the
-executor files — **editing any executor file changes the tag and triggers a
-rebuild automatically** (no stale cached image). The first run builds it
-(installs `state-machine-cat@15.0.10` and Graphviz inside Docker; needs
-network). Pin a prebuilt image with `SMCAT_IMAGE=<name>[:tag]`. To pin the
-base, use a Dockerfile digest (`FROM node:22-alpine@sha256:…`).
+Dependencies: `npm ci` in this extension pins
+`state-machine-cat@15.0.10`. SVG/DOT render through its WASM Graphviz;
+PNG/PDF need native Graphviz (`brew install graphviz`).
 
 ## Machine
 
@@ -229,7 +224,7 @@ different source). RESET → `drafting` from anywhere.
 Validate is two-phase (`BEGIN_VALIDATE` → `VALIDATE_DONE`) — the model
 round-trip is the point of validate (the tool runs `text.sh` between the
 events). Render and embed are machine-driven: `BEGIN_RENDER` / `BEGIN_EMBED`
-invoke the wired `renderService` / `embedService` (Docker `svg.sh` /
+invoke the wired `renderService` / `embedService` (native `svg.sh` /
 `embedBlock`) and the machine routes the result; the tools wait for settle
 and report from context. Both events carry the validated content — the
 render is made from a temp copy of those exact bytes (never a re-read of
@@ -260,15 +255,14 @@ markers also match, so embeds carrying one update in place.
 - `SMCAT_MAX_VALIDATE_ATTEMPTS` (default 8, diagram-side failures —
   failed validations + diagram-failed renders; cumulative session budget:
   successes never decay, `smcat_reset` frees)
-- `SMCAT_SCRIPT_TIMEOUT_MS` (default 180000 — first run builds the Docker
-  image, which installs state-machine-cat + Graphviz)
+- `SMCAT_SCRIPT_TIMEOUT_MS` (default 180000 — host smcat render)
 - `SMCAT_SETTLE_TIMEOUT_MS` (default script timeout + 60s — render/embed
   tool settle wait; past it the tool reports "still in flight")
 - `SMCAT_TEXT_TRUNCATE` (default 8000 chars)
 - `SMCAT_DIRECTION` (default direction for `smcat_validate` / `smcat_render`
   / auto-output: `top-down` | `bottom-top` | `left-right` | `right-left`)
 - `SMCAT_EXEC_DIR` (default this extension's `executors/`)
-- `SMCAT_IMAGE` (override the image name; default `pi-smcat-validate:<content-hash>`)
+
 - `SMCAT_OUTPUT` (output mode on validation: `dot` | `png-tui` | `finder` | `none`; beats the persisted `~/.cache/smcat/output-mode`; `/smcat output` changes it)
 - `SMCAT_FOOTER` (set to 1 for the live footer line; `/smcat footer` toggles in-session)
 - `SMCAT_LOG_DIR` (default `~/.cache/smcat`)
@@ -279,7 +273,7 @@ Numeric values fall back to the default when missing or not an integer.
 
 ## Testing
 
-`node test.ts` (machine behavior, stubbed services — Docker-free) and
+`node test.ts` (machine behavior, stubbed services) and
 `node embed.test.ts` (embed executor, pure file IO). Executor scripts are
 not unit-tested; verify manually with a sample `.smcat` file:
 

@@ -11,9 +11,9 @@
  *   the model round-trip is the point of validate — the tool reads the
  *   diagram, runs text.sh, and reports with the DOT preview between the
  *   two events
- * - executors (Docker svg.sh render + embedBlock file IO) are injected via
+ * - executors (native svg.sh render + embedBlock file IO) are injected via
  *   `smcatMachine.provide()` — machine.ts ships typed stubs only
- *   (throwing "not wired"), so tests run without Docker or file IO
+ *   (throwing "not wired"), so tests run without host tools or file IO
  * - the model may only send legal events via tools; illegal events are rejected
  *
  * States (`drafting`: fresh start or failed validation — no trustworthy
@@ -23,9 +23,9 @@
  *                                    \-> drafting (diagram failure clears the pass)
  *
  * Event flow (validate two-phase; render/embed machine-driven via invoke):
- *   BEGIN_VALIDATE            -> (tool runs Docker text.sh) -> VALIDATE_DONE {path, hash, ok, errors, cause?}
+ *   BEGIN_VALIDATE            -> (tool runs native text.sh) -> VALIDATE_DONE {path, hash, ok, errors, cause?}
  *   BEGIN_RENDER {path,hash,content,outPath,direction?} -> invokes renderService
- *     (Docker svg.sh over a temp copy of `content` — the exact validated
+ *     (native svg.sh over a temp copy of `content` — the exact validated
  *     bytes, never a re-read of the source path)
  *     renderService ok                        -> validated (render recorded)
  *     renderService fail (infra)              -> validated (pass kept, errors recorded, retry legal)
@@ -52,7 +52,7 @@
  *     render failures would reset it), freed by RESET. Infra failures and
  *     embed failures never bump (infra: the pass stays; embed:
  *     replace-safe, the pass is always kept).
- *   "infra"   — the pipeline broke (Docker build/run, daemon, IO); the
+ *   "infra"   — the pipeline broke (missing tools, IO); the
  *     source may still be valid. No attempt bump, pass kept, machine
  *     returns to its prior state (pass kept if one existed, else
  *     drafting). Retry is legal immediately — nothing needs fixing.
@@ -277,7 +277,7 @@ export const smcatMachine = setup({
   },
   actors: {
     // Typed stubs only — real executors are injected via
-    // `smcatMachine.provide({ actors })` (index.ts wires Docker svg.sh +
+    // `smcatMachine.provide({ actors })` (index.ts wires native svg.sh +
     // embedBlock, test.ts wires stubs). Machine.ts is IO-free; an
     // unwired machine that renders/embeds lands in `drafting`/`validated`
     // with this error recorded.

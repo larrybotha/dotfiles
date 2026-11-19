@@ -5,12 +5,12 @@
  * cap) lives in an XState machine; the model may only act via legal events,
  * selected through tools:
  *
- *   smcat_validate — fix -> validated (two-phase: the tool runs Docker
+ *   smcat_validate — fix -> validated (two-phase: the tool runs host mmdc
  *                      text.sh between BEGIN_VALIDATE and VALIDATE_DONE —
  *                      the model round-trip is the point of validate; DOT
  *                      preview returned)
  *   smcat_render   — validated source only -> SVG/PNG/PDF (BEGIN_RENDER invokes
- *                      the machine-driven renderService: Docker svg.sh;
+ *                      the machine-driven renderService: native svg.sh;
  *                      the tool waits for settle and reports from context)
  *   smcat_embed    — validated source only -> fenced block into Markdown
  *                      (BEGIN_EMBED invokes the embedService: embedBlock
@@ -24,7 +24,7 @@
  * (diagram wording, where to embed, whether SVG is wanted) is the model's,
  * constrained to legal events.
  *
- * The Docker render pipeline ships with this extension (executors/) — a
+ * The native render pipeline ships with this extension (executors/) — a
  * swappable implementation detail like web-search's backend: replace
  * text.sh / svg.sh (same contract) or point SMCAT_EXEC_DIR elsewhere;
  * machine and tools untouched.
@@ -103,7 +103,7 @@ const INSPECT_PORT = (() => {
   return n < 65536 ? n : 8083;
 })();
 
-// Docker render pipeline ships with this extension (executors/) — single
+// native render pipeline ships with this extension (executors/) — single
 // owner, swappable like web-search's backend: point SMCAT_EXEC_DIR at a dir
 // with text.sh + svg.sh honoring the same contract (exit 0 = valid,
 // non-zero = invalid).
@@ -358,7 +358,7 @@ function reconstructState(ctx: {
 }
 
 // ---------------------------------------------------------------------------
-// IO executors (extension's Docker scripts + file IO; no network, no secrets)
+// IO executors (extension's native scripts + file IO; no network, no secrets)
 // ---------------------------------------------------------------------------
 
 /** Executor contract exit codes (see executors/): 0 success, 1 diagram, else infra. */
@@ -436,7 +436,7 @@ type RenderOutcome =
  * Shared render path (smcat_render tool + auto-output): sends BEGIN_RENDER
  * with content (the validated bytes — the hash was computed over them; the
  * caller has prechecked renderViolation + can()) — the machine invokes the
- * wired renderService (Docker svg.sh over a temp copy of the bytes) and
+ * wired renderService (native svg.sh over a temp copy of the bytes) and
  * routes its result; this waits for settle (validated | drafting) and derives
  * the outcome from context: renders history for success, state + errors for
  * the failure cause. Returns failure as data.
@@ -460,7 +460,7 @@ async function machineRender(
   });
   onUpdate?.({
     content: text(
-      `Rendering ${basename(path)} -> ${basename(outPath)} via Docker…`,
+      `Rendering ${basename(path)} -> ${basename(outPath)} via host tools…`,
     ),
     details: detailsFor("render"),
   });
@@ -1054,11 +1054,11 @@ export default function (pi: ExtensionAPI) {
 
         getActor().send({ type: "BEGIN_VALIDATE" });
         log("INFO", `validate: ${path} (direction ${direction})`);
-        // Progress: first Docker run builds the image (minutes); without this
-        // the tool looks stuck to the user.
+        // Progress: smcat renders through Graphviz, which can take a moment;
+        // without this the tool looks stuck to the user.
         _onUpdate?.({
           content: text(
-            `Validating ${basename(path)} via Docker (first run builds the image)…`,
+            `Validating ${basename(path)} via smcat…`,
           ),
           details: detailsFor("validate"),
         });
@@ -1088,7 +1088,7 @@ export default function (pi: ExtensionAPI) {
               content: text(
                 `Validation pipeline failed (infra) — the diagram was NOT checked: ${basename(path)}\n\n${errors.join("\n")}\n\n` +
                   `The validation pass (if any) is kept and no attempt was consumed — nothing is wrong with the diagram.\n` +
-                  `Check Docker, then retry smcat_validate.\n\n${statusLine(getActor().getSnapshot().context)}`,
+                  `Check the local toolchain, then retry smcat_validate.\n\n${statusLine(getActor().getSnapshot().context)}`,
               ),
               details: detailsFor("validate", {
                 error: `infra: ${errors[0] ?? "validation pipeline failed"}`,
@@ -1197,7 +1197,7 @@ export default function (pi: ExtensionAPI) {
     exposure: "codemode",
     namespace: { name: "smcat", description: "Smcat state-machine diagram workflow: validate, render, embed, reset" },
     description:
-      "Render the validated diagram to SVG, PNG, or PDF (Docker; format follows the outPath extension). Only legal for the source " +
+      "Render the validated diagram to SVG, PNG, or PDF (host tools; format follows the outPath extension). Only legal for the source " +
       "that last passed smcat_validate, with unchanged content — an edit invalidates the pass (re-validate). " +
       "outPath optional: omitted, the extension places the render in its out dir (deterministic default — " +
       "pass outPath only when the render belongs at a specific location). " +
@@ -1319,7 +1319,7 @@ export default function (pi: ExtensionAPI) {
           return {
             content: text(
               `Render failed (infra — the diagram is not at fault, the pass is kept): ${outPath}\n${r.error}\n\n${statusLine(getActor().getSnapshot().context)}\n` +
-                "Check Docker, then retry smcat_render — no re-validation needed.",
+                "Check the local toolchain, then retry smcat_render — no re-validation needed.",
             ),
             details: detailsFor("render", {
               error: `infra: ${r.error.split("\n")[0]}`,

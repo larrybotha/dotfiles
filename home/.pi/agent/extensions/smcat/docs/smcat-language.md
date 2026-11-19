@@ -1,7 +1,7 @@
 # smcat language reference
 
 Language facts for `state-machine-cat@15.0.10`, the version
-`executors/Dockerfile` installs.
+package.json installs.
 
 ## Statements
 
@@ -118,7 +118,7 @@ eat   -> sleep [color="blue" width=3.5]  : belly full;
 - `direction` (`top-down|bottom-top|left-right|right-left`) selects layout;
   it is not part of the source or its hash.
 - `svg`/`dot` are pure-node outputs; `png`/`pdf` require native Graphviz
-  (present in the image).
+  (install with `brew install graphviz`).
 - `color`, `width` and `class` are experimental upstream; renderer support
   varies by output type. `class` only takes effect where a stylesheet
   defining the classes is present.
