@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 if ! command -v brew >/dev/null; then
   ruby <(curl -fsSkL raw.github.com/mxcl/homebrew/go)
 fi
@@ -35,6 +37,44 @@ else
   echo "installing node"
 
   nvm install node
+fi
+
+# Pi extension host tools (executors no longer run in Docker).
+if ! command -v dot >/dev/null; then
+  echo "installing Graphviz (smcat PNG/PDF)"
+  brew install graphviz
+else
+  echo "Graphviz already installed"
+fi
+
+if ! command -v uv >/dev/null; then
+  echo "installing uv (slide-deck validator)"
+  brew install uv
+else
+  echo "uv already installed"
+fi
+
+if [ -f "$REPO_DIR/home/.pi/agent/extensions/package.json" ]; then
+  echo "installing pi extension dependencies"
+  for dir in \
+    "$REPO_DIR/home/.pi/agent/extensions" \
+    "$REPO_DIR/home/.pi/agent/extensions/_viz" \
+    "$REPO_DIR/home/.pi/agent/extensions/filechanges" \
+    "$REPO_DIR/home/.pi/agent/extensions/journal" \
+    "$REPO_DIR/home/.pi/agent/extensions/mermaid" \
+    "$REPO_DIR/home/.pi/agent/extensions/pi-typesafe" \
+    "$REPO_DIR/home/.pi/agent/extensions/rpc-delegate" \
+    "$REPO_DIR/home/.pi/agent/extensions/slide-deck" \
+    "$REPO_DIR/home/.pi/agent/extensions/smcat" \
+    "$REPO_DIR/home/.pi/agent/extensions/tmux" \
+    "$REPO_DIR/home/.pi/agent/extensions/web-browser" \
+    "$REPO_DIR/home/.pi/agent/extensions/web-search"; do
+    if [ -f "$dir/package-lock.json" ]; then
+      (cd "$dir" && npm ci)
+    elif [ -f "$dir/package.json" ]; then
+      (cd "$dir" && npm install)
+    fi
+  done
 fi
 
 # vim: filetype=sh

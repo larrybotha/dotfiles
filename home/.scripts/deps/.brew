@@ -51,6 +51,9 @@ brews=(
   "zoxide"
   "zsh"
 
+  # diagrams
+  "graphviz" # smcat PNG/PDF output (WASM handles SVG/DOT)
+
   # languages / runtimes
   "cargo-expand"
   "elm"
@@ -140,6 +143,7 @@ casks=(
   "figma"
   "firefox"
   "firefox@developer-edition"
+  "google-chrome" # mermaid mmdc host browser (MERMAID_CHROME_PATH overrides)
   "flameshot" # https://flameshot.org/docs/guide/troubleshooting/#all-opened-applications-go-away-and-only-the-blank-desktop-is-visible-for-selection
   "flux-app"
   "font-roboto-mono-nerd-font"
