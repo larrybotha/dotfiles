@@ -3,7 +3,7 @@
  *
  * The workflow lives in an XState machine (machine.ts): one BEGIN_BUILD
  * event carries the deck content, then the machine runs the pipeline
- * autonomously via invoked services (template copy + injection, Docker
+ * autonomously via invoked services (template copy + injection, native
  * html5lib validation) — no per-step model round-trips. The model may only
  * act via legal events, selected through tools:
  *
@@ -93,7 +93,7 @@ function intEnv(name: string, def: number): number {
 const LIMITS: SlideDeckLimits = {
 	maxValidateAttempts: intEnv("SLIDE_DECK_MAX_VALIDATE_ATTEMPTS", 8),
 };
-/** Per-executor timeout (first Docker image build can take minutes). */
+/** Per-executor timeout (first dependency install can take a few minutes). */
 const SCRIPT_TIMEOUT_MS = intEnv("SLIDE_DECK_SCRIPT_TIMEOUT_MS", 300_000);
 /** Whole-pipeline settle timeout (build + validate run sequentially). */
 const SETTLE_TIMEOUT_MS = intEnv(
@@ -419,7 +419,7 @@ function runValidateExecutor(
 
 // Wire the machine's service slots to the executors (machine.ts ships typed
 // stubs only — this is the one place they are provided). Exported so the
-// live end-to-end harness drives the real wiring (build.mjs + Docker
+// live end-to-end harness drives the real wiring (build.mjs + native
 // validate.sh) without a pi instance.
 export const wiredMachine = slideDeckMachine.provide({
 	actors: {
@@ -440,7 +440,7 @@ export const wiredMachine = slideDeckMachine.provide({
 		),
 		validateService: fromPromise<ValidateServiceOutput, ValidateServiceInput>(
 			async ({ input }) => {
-				log("INFO", `validate: ${input.outPath} (Docker html5lib)`);
+				log("INFO", `validate: ${input.outPath} (html5lib validator)`);
 				const r = await runValidateExecutor(input.outPath);
 				if (!r.ok) {
 					log(
@@ -868,7 +868,7 @@ export default function (pi: ExtensionAPI) {
 		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: start, research, plan, build, status, reset" },
 		description:
 			"Build and validate a self-contained HTML slide deck — one event carries the full content, the machine drives the pipeline " +
-			"(copy templates/sidebar-deck.html + inject -> Docker html5lib validation -> opens the deck in the browser on success). " +
+			"(copy templates/sidebar-deck.html + inject -> html5lib validator validation -> opens the deck in the browser on success). " +
 			"navHtml and slidesHtml are hand-written HTML blocks following the template's classes. " +
 			`${CONTENT_RULES} ` +
 			"Out-of-date decks fail validation with readable errors — resubmit the fixed content with the same tool (retry loop, capped). " +
@@ -971,7 +971,7 @@ export default function (pi: ExtensionAPI) {
 					);
 					settled = stateValue();
 				} catch {
-					// Pipeline still in flight (first Docker image build can be
+					// Pipeline still in flight (first dependency install can be
 					// slow) — honest state, the machine keeps running
 					return {
 						content: text(

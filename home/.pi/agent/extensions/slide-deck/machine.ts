@@ -9,9 +9,9 @@
  *   without further model round-trips (the two-phase pattern exists for
  *   model-driven IO; this pipeline is machine-driven, so invoke wins)
  * - executors own IO (build.mjs: template copy + injection; validate.sh:
- *   Docker html5lib validation; browser open happens tool-side, gated on
+ *   html5lib validator validation; browser open happens tool-side, gated on
  *   `done`) and are injected via `machine.provide()` — machine.ts ships
- *   typed stubs only (throwing "not wired"), so tests run without Docker
+ *   typed stubs only (throwing "not wired"), so tests run without host tools
  * - the model may only send legal events via tools; illegal events are
  *   rejected
  *
@@ -48,7 +48,7 @@
  *
  * Failure taxonomy (mirrors mermaid): "deck" — the content itself failed
  * validation (bumped attempt, fix loop); "infra" — the pipeline broke
- * (Docker build/run, template IO; attempt untouched, retry legal
+ * (missing validator runtime, template IO; attempt untouched, retry legal
  * immediately). Deck content flows through events into service inputs,
  * never into the snapshot — context records meta only (title, counts),
  * keeping persisted snapshots small.
@@ -222,7 +222,7 @@ export function extractNavTargets(navHtml: string): string[] {
 
 /**
  * Cheap structural precheck on the submitted strings (fast-fail BEFORE the
- * Docker roundtrip): duplicate slide ids, duplicate nav targets, nav↔slide
+ * validator roundtrip): duplicate slide ids, duplicate nav targets, nav↔slide
  * 1:1 in both directions. Regex-lenient by design — single-quoted attrs are
  * missed here and caught by the validate service (html5lib DOM truth), so
  * the precheck can never wrongly reject, only save a cycle. Single source of
@@ -354,7 +354,7 @@ export const slideDeckMachine = setup({
   actors: {
     /**
      * Typed stubs only — real executors are injected via
-     * `slideDeckMachine.provide({ actors: ... })` (index.ts wires the Docker
+     * `slideDeckMachine.provide({ actors: ... })` (index.ts wires the native
      * pipeline, test.ts wires stubs). Machine.ts stays IO-free; an unwired
      * machine that enters `building` lands in `fixing` with this error.
      */

@@ -2,8 +2,8 @@
 
 Machine-driven slide-deck build pipeline for pi: one event carries the deck
 content, the machine runs the pipeline autonomously — copy the template,
-inject the slides, Docker-validate the output, open the deck. The Docker
-validation pipeline (html5lib) ships with this extension in `executors/` —
+inject the slides, validate the output, open the deck. The validation
+pipeline (html5lib) ships with this extension in `executors/` —
 a swappable implementation detail like web-search's backend; the workflow
 itself lives in an XState machine with invoked services.
 
@@ -18,7 +18,7 @@ single `BEGIN_BUILD` — not as model-driven steps:
 - **Judgment (model-owned, via legal events):** slide wording, nav
   structure, category tags, which sources to cite
 - **IO (executors):** `build.mjs` (template copy + injection, stdin
-  JSON), `validate.sh` (Docker html5lib), browser open (tool-side,
+  JSON), `validate.sh` (html5lib validator), browser open (tool-side,
   gated on `done`)
 
 **Invoked services, not two-phase events:** the two-phase pattern
@@ -73,11 +73,11 @@ branch.
 ## Failure taxonomy
 
 Pipeline failures carry a cause — **deck** (the content failed validation)
-or **infra** (Docker build/run, template IO; the content was never
+or **infra** (missing validator runtime, template IO; the content was never
 checked):
 
 - validate.sh exit codes: `0` valid, `1` invalid deck, `2` infra
-  (docker rc 125/126/127 and unexpected codes map to 2 inside the script)
+  (missing validator runtime and unexpected codes map to 2 inside the script)
 - machine: deck failures record the errors, bump the attempt count
   (capped — `slide_deck_reset` to start over), land in `fixing`; infra
   failures record the errors but burn no attempt — retry is legal
@@ -87,7 +87,7 @@ checked):
 
 ## Determinism hardening (what is machine-checked)
 
-**Pre-build fail-fast (machine.ts validators — no Docker roundtrip):**
+**Pre-build fail-fast (machine.ts validators — no validator roundtrip):**
 
 - nav↔slide 1:1 in both directions, duplicate slide ids / duplicate nav
   targets (regex subset, lenient by design — the DOM check stays
@@ -123,7 +123,7 @@ workflow itself built and validated is implicitly replaceable (the
 rebuild-tweaks flow stays free).
 
 Prebuild-rejected content burns no validation attempt (guards reject the
-event before the pipeline runs) — only failed Docker validations count.
+event before the pipeline runs) — only failed native validations count.
 
 ## Content rules (editorial — prompt-side)
 
@@ -160,14 +160,14 @@ the `slide_deck_build` tool description:
   `../templates/sidebar-deck.html` relative to the script (override:
   `SLIDE_DECK_TEMPLATE`)
 - `validate.sh OUTPUT.html` — exit `0` valid, `1` invalid deck (readable
-  `✗` errors on stdout), `2` infra. Always rebuilds the image (cached
-  layers ≈ 1s; a changed validate.py invalidates only its COPY layer — a
-  stale cached validator is never run)
-- `validate.py` + `Dockerfile` — html5lib parser (mirrors browser DOM
-  construction); checks 1–9 above; data-slide values compare against slide
-  ids through the `slide-` prefix (the template's own `goToSlide`
-  convention). Needs the template mounted (`SLIDE_DECK_TEMPLATE_PATH`) for
-  the class/tag whitelist — validate.sh does the mount
+  `✗` errors on stdout), `2` infra. Runs `uv run --script validate.py`;
+  uv caches the declared dependencies (no image build)
+- `validate.py` (PEP 723 inline deps: beautifulsoup4 + html5lib) — parser
+  mirrors browser DOM construction; checks 1–9 above; data-slide values
+  compare against slide ids through the `slide-` prefix (the template's own
+  `goToSlide` convention). Needs the template path
+  (`SLIDE_DECK_TEMPLATE_PATH`) for the class/tag whitelist — validate.sh
+  passes it
 
 ## Env vars
 
@@ -178,7 +178,7 @@ the `slide_deck_build` tool description:
 | `SLIDE_DECK_SETTLE_TIMEOUT_MS`      | 2×script + 60s     | Whole-pipeline settle timeout   |
 | `SLIDE_DECK_EXEC_DIR`               | `executors/`       | Executor dir (swappable)        |
 | `SLIDE_DECK_TEMPLATE`               | `templates/sidebar-deck.html` | Build's template |
-| `SLIDE_DECK_TEMPLATE_PATH` (in-container) | `/template/sidebar-deck.html` | Validate's template mount |
+| `SLIDE_DECK_TEMPLATE_PATH` | `templates/sidebar-deck.html` | Validator template |
 | `SLIDE_DECK_INSPECT_PORT`           | 8083               | Stately inspector port          |
 | `SLIDE_DECK_INSPECT`                | —                  | Attach inspector at session start |
 | `SLIDE_DECK_FOOTER`                 | —                  | `1` enables the footer line     |
@@ -195,4 +195,4 @@ attempt cap + RESET, in-flight illegality, RESET-wins-during-pipeline,
 rebuild/new-deck from `done`, unwired-stub guard, nav↔slide prebuild
 fast-fail (duplicates/missing/orphan), plan conformance (unplanned
 rejected, trimming allowed), replan legality from writing/fixing,
-overwrite passthrough into the service input. No Docker, no LLM.
+overwrite passthrough into the service input. No LLM.

@@ -1,3 +1,11 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "beautifulsoup4==4.14.3",
+#   "html5lib==1.1",
+# ]
+# ///
 """Validate slide-deck HTML using html5lib parser (mirrors browser DOM construction).
 
 Structural checks (deterministic — machine-owned); editorial judgment stays
