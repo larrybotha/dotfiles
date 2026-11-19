@@ -1,0 +1,16 @@
+{
+  "name": "pi-typesafe-extension",
+  "private": true,
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "dependencies": {
+    "typebox": "^1.3.31"
+  },
+  "devDependencies": {
+    "jiti": "^2.7.0"
+  }
+}

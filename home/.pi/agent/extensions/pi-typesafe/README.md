@@ -159,13 +159,13 @@ import the modules you need by path.
 
 ## Development
 
-This fork is vendored into the dotfiles extensions tree, so it has no package of its own. From
-`home/.pi/agent/extensions`:
+This fork is vendored into the dotfiles extensions tree and owns its runtime
+dependencies in `pi-typesafe/package.json`. From this directory:
 
 ```bash
-npm install                       # dependencies for every extension
-node pi-typesafe/test.ts          # offline seam tests (jiti required; bundled with pi)
-tsc --noEmit -p tsconfig.json     # typecheck all extensions
+npm ci                            # typebox + jiti (test loader)
+node test.ts                      # offline seam tests
+tsc --noEmit                      # typecheck (root dev tooling)
 ```
 
 The remaining `@typesafe-ai/sdk` references were removed; runtime type imports come from `@earendil-works/pi-ai` and
