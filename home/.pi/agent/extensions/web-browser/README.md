@@ -56,8 +56,8 @@ All local to `executors/`:
 - Un-tooled (raw use via bash; future tool backlog): `dismiss-cookies.js`,
   `watch.js`, `net-summary.js`, `logs-tail.js`, `set-cookie.mjs`,
   `set-file.mjs`, `arc-tabs.js`, `arc-spaces.js`.
-- `ws` dep lives in `extensions/package.json` (scripts resolve it by
-  walking up to `extensions/node_modules`).
+- `ws` dep is owned by `web-browser/package.json` (scripts resolve it from
+  `web-browser/node_modules`).
 
 ## Tools
 
