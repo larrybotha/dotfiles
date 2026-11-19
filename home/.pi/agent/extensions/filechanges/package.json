@@ -1,0 +1,17 @@
+{
+  "name": "pi-filechanges",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "diff": "^5.2.0",
+    "xstate": "^5.33.4"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "devDependencies": {
+    "@types/diff": "^7.0.2"
+  }
+}
