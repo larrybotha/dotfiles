@@ -1,7 +1,7 @@
 # mermaid
 
 State-machine-enforced Mermaid diagram workflow for pi: validate-gated
-rendering and embedding. The Docker render pipeline (mmdc + beautiful-mermaid)
+rendering and embedding. The native render pipeline (mmdc + beautiful-mermaid)
 ships with this extension in `executors/` — a swappable implementation detail
 like web-search's backend; the workflow itself lives in an XState machine.
 
@@ -15,7 +15,7 @@ render"). This extension puts the workflow in the machine:
   re-embed (same source marker replaced)
 - **Judgment (model-owned, via legal events):** diagram wording, where to
   embed, whether SVG is wanted
-- **IO (executors):** `ascii.sh` / `svg.sh` (Docker); file reads + embed
+- **IO (executors):** `ascii.sh` / `svg.sh` (host tools); file reads + embed
   insertion in `embed.ts`
 
 Render and embed are only legal for the **exact source that last passed
@@ -28,14 +28,13 @@ replaces the marked block instead of duplicating it.
 ## Failure taxonomy
 
 Every failure carries a cause — **diagram** (the source itself: mmdc parse
-error) or **infra** (the pipeline around it: Docker build/run, daemon, IO).
+error) or **infra** (the pipeline around it: missing tools/browser, IO).
 Validate failures carry it on `VALIDATE_DONE`; render/embed failures throw
 `{ errors, cause }` from the invoked service (the machine's `failureOf`
 normalizes it). The distinction is enforced end to end:
 
 - executor exit codes: `0` success, `1` invalid diagram, `2` infra
-  (docker-run rc 125/126/127 and unexpected codes map to 2 inside the
-  scripts; usage/file errors are caller-side → 2)
+  (missing tools/browser and unexpected codes map to 2 inside the scripts; usage/file errors are caller-side → 2)
 - machine: diagram failures bump the attempt count (failed validations AND
   diagram-failed renders — the render fix loop gets the same flail stop; the
   count is a cumulative session budget: successes never decay, or a
@@ -49,8 +48,8 @@ normalizes it). The distinction is enforced end to end:
 
 | Tool               | Effect                                                                                                                                                                                                                                                                                  |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mermaid_validate` | Validate diagram (Docker `ascii.sh`), returns ASCII preview (optional theme); moves to `validated`                                                                                                                                                                                      |
-| `mermaid_render`   | Render validated source to SVG/PNG (Docker `svg.sh`; format follows outPath; **outPath optional — default is the extension's out dir**, `~/.pi/agent/extensions/tmp/`, never the project cwd); optional theme; returns the path — opening/showing it is left to other tools or the user |
+| `mermaid_validate` | Validate diagram (native `ascii.sh`), returns ASCII preview (optional theme); moves to `validated`                                                                                                                                                                                      |
+| `mermaid_render`   | Render validated source to SVG/PNG (native `svg.sh`; format follows outPath; **outPath optional — default is the extension's out dir**, `~/.pi/agent/extensions/tmp/`, never the project cwd); optional theme; returns the path — opening/showing it is left to other tools or the user |
 | `mermaid_embed`    | Insert fenced mermaid block into Markdown (validated source only); idempotent; optional `after` anchor                                                                                                                                                                                  |
 | `mermaid_reset`    | Clear state, start over                                                                                                                                                                                                                                                                 |
 
@@ -104,11 +103,11 @@ mermaid/
   machine.ts    XState machine: states, guards, events, context, invoked
                 render/embed services (typed stubs; wired in index.ts)
   embed.ts      Markdown embed executor (pure file IO) + marker/svgPath helpers
-  test.ts       machine tests — no LLM, no Docker, stubbed services
+  test.ts       machine tests — no LLM, stubbed services
                 (node test.ts)
-  embed.test.ts embed executor tests — no LLM, no Docker (node embed.test.ts)
-  executors/    Docker pipeline (implementation detail, swappable)
-    Dockerfile, ascii.sh, svg.sh, entrypoint.sh, ascii-preview.mjs
+  embed.test.ts embed executor tests — no LLM (node embed.test.ts)
+  executors/    host pipeline (implementation detail, swappable)
+    ascii.sh, svg.sh, ascii-preview.mjs
 ```
 
 ## Executor contract
@@ -125,13 +124,9 @@ Swap the pipeline by replacing `executors/` scripts or pointing
 `MERMAID_EXEC_DIR` at a dir honoring the same contract — machine and tools
 untouched.
 
-Image: `pi-mermaid-validate:<hash>` where `<hash>` is the content hash of the
-executor files — **editing any executor file changes the tag and triggers a
-rebuild automatically** (no stale cached image). The first run builds it
-(can take minutes — mermaid-cli installs inside Docker). Pin a prebuilt
-image with `MERMAID_IMAGE=<name>[:tag]`. To pin the base, use a Dockerfile
-digest (`FROM node:22-alpine@sha256:…` — note that unpinned `apk chromium`
-can drift under pinned `mermaid-cli@11`; re-run the tests after a rebuild).
+Dependencies: `npm ci` in this extension installs mmdc +
+beautiful-mermaid; rendering uses the host Chrome/Chromium
+(`MERMAID_CHROME_PATH` overrides detection). No image build.
 
 ## Machine
 
@@ -149,7 +144,7 @@ different source). RESET → `drafting` from anywhere.
 Validate is two-phase (`BEGIN_VALIDATE` → `VALIDATE_DONE`) — the model
 round-trip is the point of validate (the tool runs `ascii.sh` between the
 events). Render and embed are machine-driven: `BEGIN_RENDER` / `BEGIN_EMBED`
-invoke the wired `renderService` / `embedService` (Docker `svg.sh` /
+invoke the wired `renderService` / `embedService` (native `svg.sh` /
 `embedBlock`) and the machine routes the result; the tools wait for settle
 and report from context. Both events carry the validated content — the
 render is made from a temp copy of those exact bytes (never a re-read of
@@ -181,13 +176,12 @@ markers also match, so embeds carrying one update in place.
 - `MERMAID_MAX_VALIDATE_ATTEMPTS` (default 8, diagram-side failures —
   failed validations + diagram-failed renders; cumulative session budget:
   successes never decay, `mermaid_reset` frees)
-- `MERMAID_SCRIPT_TIMEOUT_MS` (default 180000 — first run builds the Docker
-  image, which installs mermaid-cli)
+- `MERMAID_SCRIPT_TIMEOUT_MS` (default 180000 — host mmdc render)
 - `MERMAID_SETTLE_TIMEOUT_MS` (default script timeout + 60s — render/embed
   tool settle wait; past it the tool reports "still in flight")
 - `MERMAID_ASCII_TRUNCATE` (default 8000 chars)
 - `MERMAID_EXEC_DIR` (default this extension's `executors/`)
-- `MERMAID_IMAGE` (override the image name; default `pi-mermaid-validate:<content-hash>`)
+- `MERMAID_CHROME_PATH` (host Chrome/Chromium executable override)
 - `MERMAID_OUTPUT` (output mode on validation: `ascii` | `png-tui` | `finder` | `none`; beats the persisted `~/.cache/mermaid/output-mode`; `/mermaid output` changes it)
 - `MERMAID_THEME` (default theme for auto-renders and `mermaid_render`: default|dark|forest|neutral; default dark)
 - `MERMAID_FOOTER` (set to 1 for the live footer line; `/mermaid footer` toggles in-session)

@@ -1,12 +1,12 @@
 #!/bin/bash
-# Validate and render Mermaid diagram as ASCII art (Docker only).
+# Validate a Mermaid diagram and render an ASCII preview (host tools).
 # Usage: ascii.sh [-t theme] diagram.mmd
 #   -t theme   Mermaid theme (default|dark|forest|neutral). Default: dark
 #
 # Exit codes (executor contract):
 #   0  valid (ASCII preview on stdout; may be empty if preview failed)
 #   1  invalid diagram (mmdc parse errors on stderr)
-#   2  infra error (Docker build/run failure — the diagram is not the problem)
+#   2  infra error (missing tool/browser — the diagram is not the problem)
 set -euo pipefail
 
 THEME="${MERMAID_THEME:-dark}"
@@ -34,53 +34,43 @@ if [ ! -f "$INPUT" ]; then
   exit 2
 fi
 
-# Resolve absolute paths
 INPUT_ABS="$(cd "$(dirname "$INPUT")" && pwd)/$(basename "$INPUT")"
-INPUT_DIR="$(dirname "$INPUT_ABS")"
-
 EXEC_DIR="$(cd "$(dirname "$0")" && pwd)"
-# Image tag = content hash of the executor files: editing any of them changes
-# the tag -> the build below reruns automatically (no stale cached image).
-# MERMAID_IMAGE overrides the whole name (prebuilt/pinned image).
-if command -v shasum >/dev/null 2>&1; then
-  HASH="$(cat "$EXEC_DIR/Dockerfile" "$EXEC_DIR/entrypoint.sh" "$EXEC_DIR/ascii-preview.mjs" | shasum -a 256 | cut -d' ' -f1 | cut -c1-12)"
-else
-  HASH="$(cat "$EXEC_DIR/Dockerfile" "$EXEC_DIR/entrypoint.sh" "$EXEC_DIR/ascii-preview.mjs" | sha256sum | cut -d' ' -f1 | cut -c1-12)"
-fi
-IMAGE_NAME="${MERMAID_IMAGE:-pi-mermaid-validate:$HASH}"
+. "$EXEC_DIR/../../_kit/native.sh"
 
-# Build image if not cached
-if ! docker image inspect "$IMAGE_NAME" &>/dev/null; then
-  echo "Building Docker image (first run only)..." >&2
-  if ! docker build -t "$IMAGE_NAME" -f "$EXEC_DIR/Dockerfile" "$EXEC_DIR" >&2; then
-    echo "infra: docker build failed" >&2
-    exit 2
-  fi
-fi
+MMDC="$(pi_require_bin mmdc "run 'npm install' in $PI_EXTENSION_ROOT")"
+NODE="$(pi_node)"
+
+TMP_DIR="$(mktemp -d)"
+cleanup() { rm -rf "$TMP_DIR"; }
+trap cleanup EXIT
+
+CFG="$TMP_DIR/puppeteer.json"
+pi_puppeteer_config "$CFG" || exit 2
 
 # stdout is the ASCII preview (tool-facing); status goes to stderr
 echo "Validating: $INPUT" >&2
 
+# Authoritative validation with mmdc (the same parser as SVG rendering).
 set +e
-docker run --rm \
-  --mount type=bind,source="$INPUT_DIR",target=/input,readonly \
-  "$IMAGE_NAME" \
-  ascii --theme "$THEME" "/input/$(basename "$INPUT_ABS")"
+"$MMDC" -i "$INPUT_ABS" -o "$TMP_DIR/validate.svg" -p "$CFG" -t "$THEME" \
+  >&2 2>"$TMP_DIR/mmdc.err"
 RC=$?
 set -e
 
-case "$RC" in
-0) exit 0 ;;
-# docker run infra failures (daemon/mount/runtime), not diagram errors
-125 | 126 | 127)
-  echo "infra: docker run failed (rc=$RC)" >&2
-  exit 2
-  ;;
-# 1 = invalid diagram (entrypoint mmdc); anything else unexpected -> infra
-1) exit 1 ;;
-*)
-  echo "infra: unexpected exit code $RC" >&2
-  exit 2
-  ;;
-esac
+if [ "$RC" -ne 0 ]; then
+  cat "$TMP_DIR/mmdc.err" >&2
+  # mmdc exits 1 for both parse errors and browser/launch failures.
+  if pi_browser_error "$TMP_DIR/mmdc.err"; then
+    echo "infra: browser failed to render the diagram" >&2
+    exit 2
+  fi
+  exit 1
+fi
 
+# Preview is best-effort: mmdc already validated. A preview crash is not
+# an invalid diagram — note it on stderr and exit 0 (stdout stays empty).
+if ! "$NODE" "$EXEC_DIR/ascii-preview.mjs" --theme "$THEME" "$INPUT_ABS"; then
+  echo "note: ASCII preview failed (diagram is valid; mmdc passed)" >&2
+  exit 0
+fi

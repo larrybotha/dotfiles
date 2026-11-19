@@ -2,16 +2,9 @@
 // Render a Mermaid file as ASCII art using beautiful-mermaid.
 // Usage: node ascii-preview.mjs [--theme theme] <input.mmd>
 import fs from "node:fs";
-import { createRequire } from "node:module";
 
-const require = createRequire(import.meta.url);
-const globalModules = "/usr/local/lib/node_modules";
-let bm;
-try {
-  bm = require("beautiful-mermaid");
-} catch {
-  bm = require(`${globalModules}/beautiful-mermaid`);
-}
+// Extension-local dependency: run `npm ci` in mermaid/.
+const bm = await import("beautiful-mermaid");
 const { renderMermaidASCII } = bm;
 
 const args = process.argv.slice(2);

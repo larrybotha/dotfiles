@@ -1,5 +1,5 @@
 #!/bin/bash
-# Render Mermaid diagram as SVG or PNG using Docker (format follows the
+# Render a Mermaid diagram as SVG or PNG using host mmdc (format follows the
 # output file extension; mmdc infers it).
 # Usage: svg.sh [-t theme] diagram.mmd output.svg|output.png
 #   -t theme   Mermaid theme (default|dark|forest|neutral). Default: dark
@@ -7,7 +7,7 @@
 # Exit codes (executor contract):
 #   0  rendered
 #   1  invalid diagram (mmdc parse errors on stderr)
-#   2  infra error (Docker build/run failure — the diagram is not the problem)
+#   2  infra error (missing tool/browser — the diagram is not the problem)
 set -euo pipefail
 
 THEME="${MERMAID_THEME:-dark}"
@@ -36,74 +36,52 @@ if [ ! -f "$INPUT" ]; then
   exit 2
 fi
 
-# Resolve absolute paths
 INPUT_ABS="$(cd "$(dirname "$INPUT")" && pwd)/$(basename "$INPUT")"
-INPUT_DIR="$(dirname "$INPUT_ABS")"
 
 mkdir -p "$(dirname "$OUTPUT")"
 OUTPUT_ABS="$(cd "$(dirname "$OUTPUT")" && pwd)/$(basename "$OUTPUT")"
-OUTPUT_DIR="$(dirname "$OUTPUT_ABS")"
-
-# Puppeteer config for Alpine Chromium (no sandbox)
-PUPPETEER_CFG="$(mktemp)"
-echo '{"args":["--no-sandbox","--disable-setuid-sandbox"]}' >"$PUPPETEER_CFG"
-
-cleanup() {
-  rm -f "$PUPPETEER_CFG"
-}
-trap cleanup EXIT
 
 EXEC_DIR="$(cd "$(dirname "$0")" && pwd)"
-# Image tag = content hash of the executor files: editing any of them changes
-# the tag -> the build below reruns automatically (no stale cached image).
-# MERMAID_IMAGE overrides the whole name (prebuilt/pinned image).
-if command -v shasum >/dev/null 2>&1; then
-  HASH="$(cat "$EXEC_DIR/Dockerfile" "$EXEC_DIR/entrypoint.sh" "$EXEC_DIR/ascii-preview.mjs" | shasum -a 256 | cut -d' ' -f1 | cut -c1-12)"
-else
-  HASH="$(cat "$EXEC_DIR/Dockerfile" "$EXEC_DIR/entrypoint.sh" "$EXEC_DIR/ascii-preview.mjs" | sha256sum | cut -d' ' -f1 | cut -c1-12)"
-fi
-IMAGE_NAME="${MERMAID_IMAGE:-pi-mermaid-validate:$HASH}"
+. "$EXEC_DIR/../../_kit/native.sh"
 
-# Build image if not cached
-if ! docker image inspect "$IMAGE_NAME" &>/dev/null; then
-  echo "Building Docker image (first run only)..." >&2
-  if ! docker build -t "$IMAGE_NAME" -f "$EXEC_DIR/Dockerfile" "$EXEC_DIR" >&2; then
-    echo "infra: docker build failed" >&2
-    exit 2
-  fi
-fi
+MMDC="$(pi_require_bin mmdc "run 'npm install' in $PI_EXTENSION_ROOT")"
 
-echo "Rendering SVG: $INPUT"
+TMP_DIR="$(mktemp -d)"
+cleanup() { rm -rf "$TMP_DIR"; }
+trap cleanup EXIT
+
+CFG="$TMP_DIR/puppeteer.json"
+pi_puppeteer_config "$CFG" || exit 2
+
+echo "Rendering SVG: $INPUT" >&2
 
 set +e
-docker run --rm \
-  --mount type=bind,source="$INPUT_DIR",target=/input,readonly \
-  --mount type=bind,source="$OUTPUT_DIR",target=/output \
-  --mount type=bind,source="$PUPPETEER_CFG",target=/tmp/puppeteer.json,readonly \
-  "$IMAGE_NAME" \
-  svg -i "/input/$(basename "$INPUT_ABS")" \
-      -o "/output/$(basename "$OUTPUT_ABS")" \
-      -p /tmp/puppeteer.json \
-      -t "$THEME"
+"$MMDC" -i "$INPUT_ABS" -o "$OUTPUT_ABS" -p "$CFG" -t "$THEME" \
+  >&2 2>"$TMP_DIR/mmdc.err"
 RC=$?
 set -e
 
 case "$RC" in
-0) ;;
-# docker run infra failures (daemon/mount/runtime), not diagram errors
-125 | 126 | 127)
-  echo "infra: docker run failed (rc=$RC)" >&2
-  exit 2
+0)
+  if [ ! -s "$OUTPUT_ABS" ]; then
+    echo "infra: mmdc exited 0 but produced no output" >&2
+    exit 2
+  fi
   ;;
-# 1 = invalid diagram (mmdc); anything else unexpected -> infra
 1)
+  cat "$TMP_DIR/mmdc.err" >&2
+  if pi_browser_error "$TMP_DIR/mmdc.err"; then
+    echo "infra: browser failed to render the diagram" >&2
+    exit 2
+  fi
   echo "✗ SVG rendering failed" >&2
   exit 1
   ;;
 *)
-  echo "infra: unexpected exit code $RC" >&2
+  cat "$TMP_DIR/mmdc.err" >&2
+  echo "infra: mmdc failed (rc=$RC)" >&2
   exit 2
   ;;
 esac
 
-echo "Rendered to: $OUTPUT_ABS"
+echo "Rendered to: $OUTPUT_ABS" >&2
