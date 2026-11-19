@@ -39,42 +39,11 @@ else
   nvm install node
 fi
 
-# Pi extension host tools (executors no longer run in Docker).
-if ! command -v dot >/dev/null; then
-  echo "installing Graphviz (smcat PNG/PDF)"
-  brew install graphviz
-else
-  echo "Graphviz already installed"
-fi
-
-if ! command -v uv >/dev/null; then
-  echo "installing uv (slide-deck validator)"
-  brew install uv
-else
-  echo "uv already installed"
-fi
-
-if [ -f "$REPO_DIR/home/.pi/agent/extensions/package.json" ]; then
+# Pi extensions own their runtime dependencies; global host tools
+# (Graphviz, Chrome, uv) are installed by home/.scripts/deps/.brew.
+if [ -x "$REPO_DIR/home/.pi/agent/extensions/install.sh" ]; then
   echo "installing pi extension dependencies"
-  for dir in \
-    "$REPO_DIR/home/.pi/agent/extensions" \
-    "$REPO_DIR/home/.pi/agent/extensions/_viz" \
-    "$REPO_DIR/home/.pi/agent/extensions/filechanges" \
-    "$REPO_DIR/home/.pi/agent/extensions/journal" \
-    "$REPO_DIR/home/.pi/agent/extensions/mermaid" \
-    "$REPO_DIR/home/.pi/agent/extensions/pi-typesafe" \
-    "$REPO_DIR/home/.pi/agent/extensions/rpc-delegate" \
-    "$REPO_DIR/home/.pi/agent/extensions/slide-deck" \
-    "$REPO_DIR/home/.pi/agent/extensions/smcat" \
-    "$REPO_DIR/home/.pi/agent/extensions/tmux" \
-    "$REPO_DIR/home/.pi/agent/extensions/web-browser" \
-    "$REPO_DIR/home/.pi/agent/extensions/web-search"; do
-    if [ -f "$dir/package-lock.json" ]; then
-      (cd "$dir" && npm ci)
-    elif [ -f "$dir/package.json" ]; then
-      (cd "$dir" && npm install)
-    fi
-  done
+  "$REPO_DIR/home/.pi/agent/extensions/install.sh"
 fi
 
 # vim: filetype=sh
