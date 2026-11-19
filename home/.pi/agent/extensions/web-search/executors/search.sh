@@ -1,5 +1,5 @@
 #!/bin/bash
-# Web search via Brave Search API (Docker).
+# Web search via Brave Search API (host Node, no Docker).
 # Usage: search.sh <query> [-n <num>] [--content] [--country <code>] [--freshness <period>]
 set -euo pipefail
 
@@ -9,18 +9,14 @@ if [ $# -lt 1 ]; then
 fi
 
 EXEC_DIR="$(cd "$(dirname "$0")" && pwd)"
-IMAGE_NAME="pi-brave-search"
+. "$EXEC_DIR/../../_kit/native.sh"
 
-# Build image if not cached
-if ! docker image inspect "$IMAGE_NAME" &>/dev/null; then
-  echo "Building Docker image (first run only)..." >&2
-  docker build -t "$IMAGE_NAME" -f "$EXEC_DIR/Dockerfile" "$EXEC_DIR" >&2
+NODE="$(pi_node)"
+
+# API key from pass — never stored in the image, shell profile, or dotfiles
+if ! BRAVE_API_KEY="$(pass brave-search/api-key/pi)"; then
+  echo "Error: could not read Brave API key from pass (brave-search/api-key/pi)" >&2
+  exit 1
 fi
 
-# API key from pass — never stored in image, shell profile, or dotfiles
-BRAVE_API_KEY="$(pass brave-search/api-key/pi)"
-
-docker run --rm \
-  -e "BRAVE_API_KEY=${BRAVE_API_KEY}" \
-  "$IMAGE_NAME" \
-  /usr/local/bin/brave-search.js "$@"
+BRAVE_API_KEY="$BRAVE_API_KEY" "$NODE" "$EXEC_DIR/search.js" "$@"

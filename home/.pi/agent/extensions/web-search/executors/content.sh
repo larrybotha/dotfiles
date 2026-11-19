@@ -1,5 +1,5 @@
 #!/bin/bash
-# Extract readable content from a URL as markdown (Docker).
+# Extract readable content from a URL as markdown (host Node, no Docker).
 # Usage: content.sh <url>
 set -euo pipefail
 
@@ -9,14 +9,7 @@ if [ $# -lt 1 ]; then
 fi
 
 EXEC_DIR="$(cd "$(dirname "$0")" && pwd)"
-IMAGE_NAME="pi-brave-search"
+. "$EXEC_DIR/../../_kit/native.sh"
 
-# Build image if not cached
-if ! docker image inspect "$IMAGE_NAME" &>/dev/null; then
-  echo "Building Docker image (first run only)..." >&2
-  docker build -t "$IMAGE_NAME" -f "$EXEC_DIR/Dockerfile" "$EXEC_DIR" >&2
-fi
-
-docker run --rm \
-  "$IMAGE_NAME" \
-  /usr/local/bin/brave-content.js "$@"
+NODE="$(pi_node)"
+"$NODE" "$EXEC_DIR/content.js" "$@"

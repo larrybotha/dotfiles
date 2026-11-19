@@ -3,7 +3,7 @@
  *
  * Deterministic control flow for web search + content extraction:
  * - machine owns legality (budgets, dedupe, known-link rules, state order)
- * - executors (Docker-wrapped Brave scripts) do IO
+ * - executors (host-native Brave scripts) do IO
  * - the model may only send legal events via tools; illegal events are rejected
  *
  * Event flow (tool-driven, two-phase per action):

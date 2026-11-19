@@ -1,9 +1,9 @@
 # web-search
 
 State-machine-enforced web search + page extraction for pi. Search backend
-(Brave API + Readability extraction, Docker-isolated) is an **implementation
+(Brave API + Readability extraction, host-native) is an **implementation
 detail** — it ships with this extension in `executors/` and can be swapped
-(Docker, Tavily, SearXNG, …) without touching the machine or tools, as long
+(host scripts, Tavily, SearXNG, …) without touching the machine or tools, as long
 as the `--json` contract holds.
 
 ## Why
@@ -19,8 +19,8 @@ results are sufficient — but can only act via legal machine events.
   DONE releases — concurrent calls cannot over-run), truncation, output format
 - **Judgment (model-owned, via legal events):** query wording, link
   selection, sufficiency
-- **IO (Docker executors):** Brave API, Readability → markdown; API key
-  never leaves `pass` + Docker
+- **IO (host executors):** Brave API, Readability → markdown; API key
+  never leaves `pass` + the host process
 
 ## Tools
 
@@ -49,8 +49,8 @@ web-search/
   index.ts      extension: tools, command, live status, logging
   machine.ts    XState machine: states, guards, events, context
   test.ts       machine tests — no LLM, no network (node test.ts)
-  executors/    Docker-wrapped search backend (implementation detail)
-    Dockerfile, search.sh, search.js, content.sh, content.js
+  executors/    host-native search backend (implementation detail)
+    search.sh, search.js, content.sh, content.js
 ```
 
 ## Executor contract (`executors/`)
@@ -62,8 +62,8 @@ web-search/
   are data)
 - Unparseable output is a hard error in the extension — never misclassified
   as "no results".
-- API key: `pass brave-search/api-key/pi` → env → Docker. Never in this
-  process, image, or session.
+- API key: `pass brave-search/api-key/pi` → env → executor. Never in the
+  extension process or session.
 
 Swap the backend by replacing `executors/` scripts; keep the contract.
 
@@ -120,9 +120,10 @@ persisted snapshot with the inspector wired (XState `inspect` is a
 creation-time option), so budgets and results carry over exactly; in-flight
 tool results land on the fresh actor. The diagram shows the current state
 immediately on attach. `WEB_SEARCH_INSPECT=1` attaches at session start; the
-relay server stops at session end. Extension deps (`xstate`,
-`@statelyai/inspect`) resolve from `~/.pi/agent/extensions/node_modules`
-(gitignored — `npm install` there on a fresh machine).
+relay server stops at session end. Extension deps (`xstate`, `jsdom`,
+`@mozilla/readability`, `turndown`) resolve from this extension's
+`node_modules`; the shared inspector (`@statelyai/inspect`) resolves from
+`_viz/node_modules`. Run `npm ci` in both on a fresh machine.
 
 Inspector transport is shared with the tmux extension (`../_viz/viz-kit.ts`):
 `::` port pre-check (the relay binds all interfaces — a 127.0.0.1 probe

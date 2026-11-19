@@ -1,7 +1,7 @@
 /**
  * Web search extension — state-machine-enforced web search workflow.
  *
- * Docker-isolated search backend (Brave API + Readability extraction) is an
+ * host-native search backend (Brave API + Readability extraction) is an
  * implementation detail: executors/ ships with this extension and is swapped
  * by replacing scripts with the same --json contract. The model may only perform legal
  * transitions, selected via tools:
@@ -65,7 +65,7 @@ const INSPECT_PORT = (() => {
 	return Number.isInteger(n) && n > 0 && n < 65536 ? n : 8080;
 })();
 
-// Search backend is an implementation detail: Docker-wrapped executors that
+// Search backend is an implementation detail: host-native executors that
 // ship with this extension. Swap backend by changing these two scripts (same
 // --json contract) — machine and tools untouched.
 const EXEC_DIR = process.env.WEB_SEARCH_EXEC_DIR ?? join(homedir(), ".pi/agent/extensions/web-search/executors");
@@ -239,7 +239,7 @@ function reconstructState(ctx: { sessionManager: { getBranch: () => Array<any> }
 }
 
 // ---------------------------------------------------------------------------
-// IO executors (Docker; API key stays inside pass/Docker, never in this process)
+// IO executors (host tools; API key stays inside pass/env, never in this process)
 // ---------------------------------------------------------------------------
 
 function run(script: string, args: string[]): Promise<string> {

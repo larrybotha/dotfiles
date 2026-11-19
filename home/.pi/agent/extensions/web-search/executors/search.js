@@ -4,12 +4,12 @@
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const globalModules = "/usr/local/lib/node_modules";
 
-const { Readability } = require(`${globalModules}/@mozilla/readability`);
-const { JSDOM } = require(`${globalModules}/jsdom`);
-const TurndownService = require(`${globalModules}/turndown`);
-const { gfm } = require(`${globalModules}/turndown-plugin-gfm`);
+// Extension-local dependencies: run `npm ci` in web-search/.
+const { Readability } = require("@mozilla/readability");
+const { JSDOM } = require("jsdom");
+const TurndownService = require("turndown");
+const { gfm } = require("turndown-plugin-gfm");
 
 const args = process.argv.slice(2);
 
