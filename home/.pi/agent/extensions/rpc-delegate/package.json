@@ -1,0 +1,19 @@
+{
+  "name": "pi-rpc-delegate-extension",
+  "private": true,
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "dependencies": {
+    "model-routing-classes": "file:./skills/model-routing/scripts",
+    "typebox": "^1.3.31",
+    "xstate": "^5.33.2"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.4.0",
+    "@earendil-works/pi-tui": "^1.4.0"
+  }
+}

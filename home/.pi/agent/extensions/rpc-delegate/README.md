@@ -131,9 +131,9 @@ the protocol failure modes via `FAKE_MODE` (see its header).
 through the `resources_discover` event (`skillPaths`) — it loads wherever
 this extension loads: the parent (user extension dir, startup + reload)
 and any delegated child given this file via the `extensions` param. The
-`model-routing-classes` dependency (extensions workspace package.json)
-points at `skills/model-routing/scripts/` — single source for the
-delegation failure-class patterns.
+`model-routing-classes` dependency (`rpc-delegate/package.json`) points at
+`skills/model-routing/scripts/` — single source for the delegation
+failure-class patterns.
 
 ## Live-verified protocol facts
 
