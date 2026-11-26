@@ -5,8 +5,6 @@ providers:
   opencode:
     templates_dir: ~/.config/opencode
     mcp_config: ~/.config/opencode/opencode.json
-  gemini:
-    mcp_config: ~/.gemini/settings.json
 
 mcp_servers:
   vectorcode-mcp-server:

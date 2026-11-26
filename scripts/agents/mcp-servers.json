@@ -7,12 +7,6 @@
         "opencode": {
           "type": "local",
           "enabled": true
-        },
-        "claude": {
-          "enabled": true
-        },
-        "gemini": {
-          "enabled": true
         }
       }
     },
@@ -29,9 +23,6 @@
           "enabled": true
         },
         "claude": {
-          "enabled": true
-        },
-        "gemini": {
           "enabled": true
         }
       }

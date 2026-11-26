@@ -54,21 +54,6 @@ class ProviderConfig(NamedTuple):
 
 # Provider configurations
 PROVIDERS: dict[str, ProviderConfig] = {
-    "claude": ProviderConfig(
-        name="claude",
-        mcp_key="mcpServers",
-        agent_dir="agents",
-        command_dir="commands",
-        skill_dir="skills",
-    ),
-    "gemini": ProviderConfig(
-        name="gemini",
-        mcp_key="mcpServers",
-        # TODO: support Gemini - requires TOML instead of YAML/Markdown
-        agent_dir=None,
-        command_dir=None,
-        skill_dir=None,
-    ),
     "opencode": ProviderConfig(
         name="opencode",
         mcp_key="mcp",
