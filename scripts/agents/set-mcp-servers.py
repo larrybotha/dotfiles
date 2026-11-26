@@ -169,19 +169,11 @@ def main():
         return 1
 
     # Generate configurations for different agents
-    unified_config = manager.generate_unified_config()
     opencode_config = manager.generate_opencode_config()
 
     # Define target configurations
     project_root = script_dir.parent.parent
     configs = [
-        # Claude/Gemini use unified format
-        (
-            project_root / "home" / ".gemini" / "settings.json",
-            unified_config,
-            "mcpServers",
-        ),
-        (Path.home() / ".claude.json", unified_config, "mcpServers"),
         # opencode uses its own format
         (
             project_root / "home" / ".config" / "opencode" / "opencode.json",

@@ -110,8 +110,6 @@ function symlink_configs() {
 
     # $HOME dirs
     ".agents|$HOME/.agents"
-    ".cursor|$HOME/.cursor"
-    ".gemini|$HOME/.gemini"
     ".gnupg|$HOME/.gnupg"
     ".password-store|$HOME/.password-store"
     ".pi|$HOME/.pi"

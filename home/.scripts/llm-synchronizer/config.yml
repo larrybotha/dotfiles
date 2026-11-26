@@ -1,7 +1,4 @@
 providers:
-  claude:
-    templates_dir: ~/.claude
-    mcp_config: ~/.claude.json
   opencode:
     templates_dir: ~/.config/opencode
     mcp_config: ~/.config/opencode/opencode.json
