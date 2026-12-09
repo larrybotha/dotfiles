@@ -1,17 +1,30 @@
 #!/opt/homebrew/bin/python3
 # <xbar.title>GitLab: My Review MRs</xbar.title>
-# <xbar.version>2.2.0</xbar.version>
+# <xbar.version>2.3.0</xbar.version>
 # <xbar.author>Larry Botha</xbar.author>
 # <xbar.author.github>larrybotha</xbar.author.github>
 # <xbar.desc>Shows open merge requests where you are a reviewer, classified by whether the ball is in your court, with the latest commit on each MR.</xbar.desc>
 # <xbar.dependencies>python3</xbar.dependencies>
 # <xbar.abouturl>https://gitlab.com</xbar.abouturl>
-# <xbar.var>string(GITLAB_ACCESS_TOKEN): GitLab Personal Access Token (read_api)</xbar.var>
+# <xbar.var>string(GITLAB_ACCESS_TOKEN): GitLab Personal Access Token (fine-grained; see permissions in module docstring)</xbar.var>
 # <xbar.var>string(PROJECT_ID): GitLab project id, or namespaced group/project</xbar.var>
 # <xbar.var>string(REVIEWER_ID): Your GitLab user id (integer)</xbar.var>
 # <xbar.var>string(GITLAB_API_BASE="https://gitlab.com/api/v4"): GitLab API base URL (change if self-hosted)</xbar.var>
 
-"""Menubar view of MRs awaiting your review. Single project, reviewer-scoped."""
+"""Menubar view of MRs awaiting your review. Single project, reviewer-scoped.
+
+GITLAB_ACCESS_TOKEN requires these fine-grained permissions (no legacy scope):
+
+    read_job        read_pipeline   read_branch     read_code
+    read_commit     read_repository create_branch   create_commit
+    read_work_item  create_work_item update_work_item
+    create_merge_request update_merge_request
+
+Used here: the REST MR list (`state`, `reviewer_id`, `approved_by_ids[]`,
+`iids[]` filters) reads the work-item/merge-request resources; GraphQL
+`mergeRequests.commits.committedDate` reads commits and the repository. The
+plugin never writes, but the token grants the create_/update_ names above.
+"""
 
 import json
 import logging
@@ -29,7 +42,7 @@ from pathlib import Path
 DEFAULT_API_BASE = "https://gitlab.com/api/v4"
 PER_PAGE = 20
 TIMEOUT_SECONDS = 8
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 USER_AGENT = f"xbar-gitlab-review-mrs/{VERSION}"
 CONFLICT_STATUSES = frozenset({"cannot_be_merged", "cannot_be_merged_recheck"})
 CONTEXT_INDENT = "    "
