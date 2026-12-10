@@ -82,7 +82,7 @@ elif [[ "$(uname -s)" == "Linux" ]]; then
 fi
 [[ -d "$GOPATH/bin" ]] && export PATH="$PATH:$GOPATH/bin"
 
-# fnm (Fast Node Manager)
+# fnm (Fast Node Manager), alternative to nvm
 # Must come AFTER all other PATH additions so fnm's node dir takes precedence
 if type -p fnm &>/dev/null; then
   eval "$(fnm env)"
