@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.4.0",
+  "lastChangelogVersion": "1.8.0",
   "defaultThinkingLevel": "off",
   "defaultProvider": "opencode",
   "defaultModel": "deepseek-v4.1-flash",
@@ -11,11 +11,19 @@
     "mode": "on",
     "inlineBudget": 0
   },
-  "showCacheMissNotices": true,
   "hideThinkingBlock": false,
   "theme": "dark",
   "packages": [
     "npm:pi-autoresearch",
     "npm:pi-vim"
-  ]
+  ],
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-autoresearch\",\"scope\":\"user\"}": "2.4.0"
+  },
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
+  }
 }
