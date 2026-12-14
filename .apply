@@ -136,7 +136,6 @@ function symlink_configs() {
     ".config/kitty|$HOME/.config/kitty"
     ".config/kmonad|$HOME/.config/kmonad"
     ".config/lazygit|$HOME/.config/lazygit"
-    ".config/neorg|$HOME/.config/neorg"
     ".config/nnn|$HOME/.config/nnn"
     ".config/nvim|$HOME/.config/nvim"
     ".config/opencode|$HOME/.config/opencode"

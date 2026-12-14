@@ -59,8 +59,7 @@ brews=(
   "elm"
   "go"
   "lua"
-  "luarocks" # required for neorg
-  "php"      # required for Alfred workflows
+  "php" # required for Alfred workflows
   "pipenv"
   "ptpython"
   "python"
@@ -116,7 +115,6 @@ brews=(
   "fsouza/prettierd/prettierd"
   "gofumpt"
   "golines"
-  "rustfmt"
   "shfmt"
   "sqlfluff"
   "stylua"
@@ -143,12 +141,12 @@ casks=(
   "figma"
   "firefox"
   "firefox@developer-edition"
-  "google-chrome" # mermaid mmdc host browser (MERMAID_CHROME_PATH overrides)
   "flameshot" # https://flameshot.org/docs/guide/troubleshooting/#all-opened-applications-go-away-and-only-the-blank-desktop-is-visible-for-selection
   "flux-app"
   "font-roboto-mono-nerd-font"
   "ghostty"
-  "hammerspoon" # Yabai dependency
+  "google-chrome" # mermaid mmdc host browser (MERMAID_CHROME_PATH overrides)
+  "hammerspoon"   # Yabai dependency
   "http-toolkit"
   "karabiner-elements"
   "keycastr"
@@ -157,6 +155,7 @@ casks=(
   "libreoffice"
   "lihaoyun6/tap/quickrecorder"
   "lulu"
+  "orbstack"
   "postman"
   "proxyman"
   "qlImageSize"
