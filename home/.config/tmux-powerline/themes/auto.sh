@@ -107,8 +107,8 @@ if [ "$TMUX_POWERLINE_RIGHT_STATUS_SEGMENTS" = "" ]; then
     #"weather 37 255" \
     #"rainbarf 0 ${TMUX_POWERLINE_DEFAULT_FOREGROUND_COLOR}" \
     #"xkb_layout 125 117" \
-    "wan_ip brightblack green"
-    "lan_ip brightblack green ${TMUX_POWERLINE_SEPARATOR_LEFT_THIN}"
+    #"wan_ip brightblack green"
+    #"lan_ip brightblack green ${TMUX_POWERLINE_SEPARATOR_LEFT_THIN}"
     "date_day brightblack blue ${TMUX_POWERLINE_SEPARATOR_LEFT_THIN}"
     "date brightblack blue ${TMUX_POWERLINE_SEPARATOR_LEFT_THIN}"
     #"time 235 136 ${TMUX_POWERLINE_SEPARATOR_LEFT_THIN}" \
