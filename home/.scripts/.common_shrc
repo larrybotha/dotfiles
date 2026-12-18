@@ -11,11 +11,18 @@ set -o vi
 # detaching / killing a session, commands in options tmuxinator's on_project_exit
 # won't be executed
 if type tmux >/dev/null; then
-  [[ ! $TERM =~ screen ]] && [ "${TMUX+x}" = "" ] && tmux
-  #        [1]                   [2]          [3]
+  # Get the command name of the parent process ID
+  parent="$(ps -o comm= -p "$PPID" 2>/dev/null)"
+
+  [[ ! $TERM =~ screen ]] && # 1
+    [ "${TMUX:-}" = "" ] &&       # 2
+    [[ "$parent" != *herdr* ]] && # 3
+    tmux                          # 4
+
   # 1 - ensure we're not running in a GNU Screen terminal multiplexer
   # 2 - ensure the $TMUX env var is empty - i.e. no current tmux session
-  # 3 - start a tmux session
+  # 3 - ensure herdr is not the parent - i.e. do not start tmux inside herdr
+  # 4 - start a tmux session
 fi
 
 # init atuin
