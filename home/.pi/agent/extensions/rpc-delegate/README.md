@@ -7,6 +7,9 @@ The parameter schema (defaults, pairing rules, per-param guidance) lives once
 in `toolParameters` (`schema.ts`) — the descriptions callers see at
 tool-use time.
 
+After editing extension files (or the bundled skill), run `/reload` in the
+current Pi session to load the updated code.
+
 ### Child extensions
 
 Children spawn with `--no-extensions`, which turns off extension
