@@ -630,6 +630,22 @@ const SHARED_RUN_ON = {
 	PROTOCOL_FATAL: { target: "cancelling", actions: "markFatal" },
 } as const;
 
+/** Shared final-route list for stopService onDone/onError — only the
+ *  stop-output recording action differs between the two paths. */
+function stopRouteList(withStopOutput: boolean) {
+	const withActions = <T extends { actions?: unknown }>(route: T, extra?: string) => {
+		if (!withStopOutput) return route;
+		return { ...route, actions: extra ? ["recordStop", extra] : "recordStop" };
+	};
+	return [
+		withActions({ guard: "routeTimeout", target: "timeout" }),
+		withActions({ guard: "routeAborted", target: "aborted" }),
+		withActions({ guard: "routeMachineBug", target: "error" }, "markMachineBug"),
+		withActions({ guard: "routeError", target: "error" }),
+		withActions({ guard: "routeSuccess", target: "success" }),
+	];
+}
+
 export const rpcMachine = setup({
 	types: {
 		context: {} as RpcContext,
@@ -950,22 +966,10 @@ export const rpcMachine = setup({
 					transport: context.transport,
 					sessionId: context.sessionId,
 				}),
-				onDone: [
-					{ guard: "routeTimeout", target: "timeout", actions: "recordStop" },
-					{ guard: "routeAborted", target: "aborted", actions: "recordStop" },
-					{ guard: "routeMachineBug", target: "error", actions: ["recordStop", "markMachineBug"] },
-					{ guard: "routeError", target: "error", actions: "recordStop" },
-					{ guard: "routeSuccess", target: "success", actions: "recordStop" },
-				],
+				onDone: stopRouteList(true),
 				// Defensive: a stopService rejection routes the same finals by the
 				// marked outcome (an unhandled rejection would crash the actor).
-				onError: [
-					{ guard: "routeTimeout", target: "timeout" },
-					{ guard: "routeAborted", target: "aborted" },
-					{ guard: "routeMachineBug", target: "error", actions: "markMachineBug" },
-					{ guard: "routeError", target: "error" },
-					{ guard: "routeSuccess", target: "success" },
-				],
+				onError: stopRouteList(false),
 			},
 			on: {
 				// The exit usually beats stopService's bounded wait: record the

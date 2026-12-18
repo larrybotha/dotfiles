@@ -1114,6 +1114,17 @@ await ok("stopService output recorded: usage (best-effort stop output)", async (
 	assert.equal(c.usage?.tokens?.totalTokens, 1234);
 });
 
+await ok("stopService rejection routes finals through the shared route list", async () => {
+	const stub = makeStubs({
+		stop: async () => {
+			throw new Error("stop ladder failed");
+		},
+	});
+	const a = await drive(stub);
+	assert.equal(a.getSnapshot().value, "success");
+	assert.equal(stub.stopInputs.length, 1);
+});
+
 await ok("buildSummary: collected/missing/unreadable counts", () => {
 	const arts: ArtifactEntry[] = [
 		{ path: "a.txt", content: "x", missing: false },
