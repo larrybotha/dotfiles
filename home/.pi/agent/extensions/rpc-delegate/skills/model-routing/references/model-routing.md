@@ -243,8 +243,9 @@ free-tier-403 | param-400 | unavailable-400 | spawn-enoent | other`
 (`spawn-enoent` = harness, not model — excluded from re-rank stats).
 `source` is the provenance marker (`rpc-delegate`); rows without it
 are pre-writer legacy — summarized by `--lint`, excluded from re-rank
-flags. `archetype` comes from the `archetype` tool param and may be
-null when omitted. Rejected rows carry null usage counters and a
+flags. `archetype` comes from the `archetype` tool param as free text
+(recorded verbatim; the extension never validates or routes on it) and may
+be null when omitted. Rejected rows carry null usage counters and a
 `rejected:` note prefix. Terminal rows carry the failure detail in `note`
 when any exists (machine `failureDetail` → last assistant error →
 stderr tail, ≤140 chars, credential-shaped substrings redacted —

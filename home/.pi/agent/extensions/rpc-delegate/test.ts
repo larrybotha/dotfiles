@@ -1563,6 +1563,26 @@ await ok("resultFacts + buildResultText: one fact list, consistent caps", () => 
 	assert.equal(text.includes("x".repeat(RESULT_CAPS.diagnostics + 1)), false);
 });
 
+await ok("archetype contract: free-text recorded verbatim, never validated or routed", () => {
+	const dir = agentTmpDir();
+	const log = path.join(dir, "archetype.jsonl");
+	const raw = "  Custom archetype / anything ✨  ";
+	appendTelemetryRow(
+		fakeDetails(),
+		{
+			archetype: raw,
+			artifactPolicy: "stopReason",
+			depth: 0,
+			parentSessionId: null,
+			modelSource: "pinned",
+			agent: null,
+		},
+		log,
+	);
+	const row = JSON.parse(fs.readFileSync(log, "utf8").trim());
+	assert.equal(row.archetype, raw);
+});
+
 await ok("buildResultText: diagnostics ring surfaced on error, hidden on success", () => {
 	const err = buildResultText({
 		...fakeDetails(),

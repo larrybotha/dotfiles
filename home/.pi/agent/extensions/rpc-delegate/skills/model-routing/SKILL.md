@@ -73,7 +73,8 @@ any `~/.pi/agent/models.json` edit (`--dry-run` verifies drift;
 7. **Pin `provider` AND `model`** — never model alone.
 8. **`tools` allowlist per archetype:** research children read-only; code
    children full set.
-9. **Telemetry:** pass `archetype` on every `rpc_delegate_task` call
+9. **Telemetry:** pass `archetype` (free text, recorded verbatim; never
+   validated/routed by the extension) on every `rpc_delegate_task` call
    — the extension writer records it plus `source`, `artifactPolicy`,
    and one row per return (terminal or rejected).
    Verify the row landed — the writer is best-effort (silent failure

@@ -68,7 +68,8 @@ top-level call to grant one more level.
 ## Telemetry
 
 One JSONL row per return in `telemetry.jsonl` — terminal or param-rejected.
-Schema and field semantics:
+`archetype` is optional free text recorded verbatim; the extension does not
+validate or route on it. Schema and field semantics:
 `skills/model-routing/references/model-routing.md`.
 A failed attempt is never retried automatically. The result appends static
 re-delegate guidance (`see route.mjs --archetype` in the model-routing
