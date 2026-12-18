@@ -1,0 +1,141 @@
+/**
+ * Child spawn plumbing: binary/path resolution, child argv, prompt temp file,
+ * self-load and codemode warnings.
+ */
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { resolveNodeBinary } from "./transport.ts";
+
+const EXEC_DIR = process.env.RPC_DELEGATE_DIR ?? path.dirname(fileURLToPath(import.meta.url));
+export const WATCHDOG = path.join(EXEC_DIR, "watchdog.mjs");
+
+/** Resolve the pi binary (must run inside
+ *  the pi process — process.argv points at pi here). Re-resolved per
+ *  delegation (never cached at startup): the node binary can vanish
+ *  under a long-lived parent (`brew upgrade node` deletes the Cellar
+ *  realpath) — resolveNodeBinary re-checks existence per call. */
+export function resolvePiBinary(): { command: string; args: string[] } {
+	const currentScript = process.argv[1];
+	const isBunVirtual = currentScript?.startsWith("/$bunfs/root/");
+	if (currentScript && !isBunVirtual && fs.existsSync(currentScript)) {
+		// Per-spawn liveness: a vanished node execPath falls to the brew
+		// shim; a vanished non-node runtime (bun) leaves the dead execPath
+		// — fall through to `pi` on PATH rather than spawn a
+		// wrong-runtime binary.
+		const bin = resolveNodeBinary();
+		if (fs.existsSync(bin)) return { command: bin, args: [currentScript] };
+	}
+	const exe = path.basename(process.execPath).toLowerCase();
+	if (!/^(node|bun)(\.exe)?$/.test(exe)) {
+		return fs.existsSync(process.execPath)
+			? { command: process.execPath, args: [] }
+			: { command: "pi", args: [] };
+	}
+	return { command: "pi", args: [] };
+}
+
+/** Prompt temp file: 0600, path derived from sessionId so both the settle
+ *  path here and the external watchdog can locate it without threading a new
+ *  field through machine.ts / transport.ts. */
+export function agentPromptPath(sessionId: string): string {
+	return path.join(os.tmpdir(), `rpc-delegate-prompt-${sessionId}.md`);
+}
+
+export function writeAgentPromptFile(sessionId: string, prompt: string): string {
+	const p = agentPromptPath(sessionId);
+	fs.writeFileSync(p, prompt, { encoding: "utf8", mode: 0o600 });
+	return p;
+}
+
+export function childArgs(input: {
+	sessionId: string;
+	provider: string | null;
+	model: string | null;
+	tools: string[] | null;
+	extensions: string[] | null;
+	agentPrompt: string | null;
+}): string[] {
+	// Security stance: --no-extensions disables extension DISCOVERY — rpc-
+	// delegate does not auto-load in children, and project-local extension
+	// surprises stay off. It is not a recursion capability block: a child with
+	// bash can spawn a plain pi that rediscovers everything (unsupervised —
+	// invisible to the watchdog/telemetry). Recursion is bounded by the depth
+	// budget (RPC_DELEGATE_DEPTH/MAX_DEPTH env lineage — machine.ts
+	// depthViolation), not by extension loading. An explicit `extensions` param
+	// opts in to loading SPECIFIC extension files — pi loads explicit
+	// --extension paths even under --no-extensions, so discovery stays off
+	// while the listed files load; --no-session is the one-shot
+	// lifecycle; --name tags the child for debugging. Provider/model are
+	// pinned explicitly when given (never silently inherited env).
+	const args = ["--mode", "rpc", "--no-session", "--no-extensions", "--name", input.sessionId];
+	if (input.provider && input.model) {
+		args.push("--provider", input.provider, "--model", input.model);
+	} else if (input.model) {
+		args.push("--model", input.model);
+	}
+	if (input.tools) {
+		args.push("--tools", input.tools.join(","));
+	}
+	// Explicit extension loads — must come as-is; pi keeps --no-extensions
+	// semantics for discovery while honoring explicit paths. NOTE: a --tools
+	// allowlist above disables extension tools unless their names are listed.
+	if (input.extensions) {
+		for (const ext of input.extensions) {
+			args.push("--extension", ext);
+		}
+	}
+	if (input.agentPrompt) {
+		// Deliver via a 0600 temp file: removes the hazard where pi treats an
+		// inline value that resolves to a file as file contents, and removes
+		// the ARG_MAX / E2BIG class for long prompts.
+		args.push("--append-system-prompt", writeAgentPromptFile(input.sessionId, input.agentPrompt));
+	}
+	return args;
+}
+
+const CODEMODE_BUILTIN = "builtin:codemode";
+
+/** Simple advisory warning for the one unambiguous footgun: the built-in
+ *  codemode extension is loaded, `tools` is a plain list, and it omits
+ *  `codemode`. Delta/glob tool syntax and the reverse case (selecting
+ *  codemode without the extension) are left to the child. */
+export function codemodeWarning(
+	extensions: string[] | null,
+	tools: string[] | null,
+): string | null {
+	const builtinLoaded = (extensions ?? []).some((e) => e.trim() === CODEMODE_BUILTIN);
+	if (!builtinLoaded || tools === null) return null;
+	const entries = tools.map((t) => t.trim());
+	if (entries.some((e) => e.startsWith("+") || e.startsWith("-"))) return null;
+	if (entries.includes("codemode")) return null;
+	return `⚠ extensions loads "${CODEMODE_BUILTIN}" but tools is a plain list without "codemode" — the child will not have the codemode tool`;
+}
+
+/** Warn-not-block: an `extensions` entry that resolves to this very extension
+ *  re-enables delegation in the child — a deliberate choice (the bash
+ *  sub-spawn route was never blocked; the depth budget still bounds it).
+ *  Catch the honest mistake; never reject. */
+export function selfLoadWarnings(extensions: string[], cwdForRelative: string): string[] {
+	const resolve = (p: string): string | null => {
+		try {
+			return fs.realpathSync(path.isAbsolute(p) ? p : path.resolve(cwdForRelative, p));
+		} catch {
+			return null;
+		}
+	};
+	const selfDir = resolve(EXEC_DIR);
+	const selfIndex = resolve(path.join(EXEC_DIR, "index.ts"));
+	const out: string[] = [];
+	for (const e of extensions) {
+		const r = resolve(e);
+		if (r !== null && (r === selfDir || r === selfIndex)) {
+			out.push(
+				`⚠ extensions entry "${e}" is this rpc-delegate extension — the child gains rpc_delegate_task (its further delegation is still depth-bounded); deliberate recursion choice?`,
+			);
+		}
+	}
+	return out;
+}
+

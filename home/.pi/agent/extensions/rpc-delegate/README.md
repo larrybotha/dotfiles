@@ -83,7 +83,13 @@ log path with `RPC_DELEGATE_TELEMETRY` (tests).
 | `transport.ts` | child process + raw JSONL protocol — reader, pending-ID map, stall supervision, ladders, watchdog  |
 | `collector.ts` | honest artifact collection                                                                         |
 | `watchdog.mjs` | external orphan watchdog                                                                           |
-| `index.ts`     | tool wiring — schema, wired services, result rendering                                             |
+| `schema.ts`    | tool description, parameter schema, config constants                                               |
+| `spawn.ts`     | binary/path resolution, child argv, prompt temp file, codemode/self-load warnings                   |
+| `services.ts`  | wired machine services — transport spawn, handshake, prompt, collect, cancel/stop ladders           |
+| `result.ts`    | details projection, result fact list, text result, re-delegate guidance                            |
+| `render.ts`    | collapsed call + expanded result TUI rendering                                                     |
+| `telemetry.ts` | JSONL telemetry writer + secret redaction                                                          |
+| `index.ts`     | extension registration — agent resolution + single-attempt execution flow                          |
 
 Lifecycle (state flow), stall policy, cancellation/stop ladders, and
 duration evidence are documented at their code: the `machine.ts` and
