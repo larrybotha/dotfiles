@@ -58,17 +58,13 @@ async function runSpawnService(input: SpawnInput, signal: AbortSignal): Promise<
 			scriptPath: input.launch.watchdogPath,
 			parentPid: input.launch.parentPid,
 			graceMs: input.timeoutSecs * 1000 + WATCHDOG_GRACE_MS,
-			// Explicit path (not reconstructed from the heartbeat name) so the
-			// watchdog removes the prompt temp file on orphan paths even when
-			// stall supervision is disabled.
+			// Explicit path so the watchdog removes the prompt temp file on
+			// orphan paths even when stall supervision is disabled.
 			promptPath: agentPromptPath(input.sessionId),
 		},
 		stall:
 			input.launch.stallGapMs > 0
-				? {
-					gapMs: input.launch.stallGapMs,
-					heartbeatPath: input.launch.heartbeatPath ?? undefined,
-				}
+				? { gapMs: input.launch.stallGapMs }
 				: undefined,
 	});
 	try {

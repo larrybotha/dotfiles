@@ -28,7 +28,6 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import * as os from "node:os";
 import * as path from "node:path";
 import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createActor, waitFor, type Actor } from "xstate";
@@ -168,7 +167,7 @@ export function resolveDelegation(
 	};
 }
 
-/** Delegation id — also the child's `--name` and the heartbeat/temp-file key. */
+/** Delegation id — also the child's `--name` and the prompt temp-file key. */
 export function newSessionId(): string {
 	return `rpc-delegate-${randomUUID()}`;
 }
@@ -360,10 +359,6 @@ export default function (pi: ExtensionAPI) {
 				...(codemodeWarn ? [codemodeWarn] : []),
 				...(extensions == null ? [] : selfLoadWarnings(extensions, workingDir)),
 			];
-			// Watchdog heartbeat file — the external orphan watchdog enforces
-			// the same stall policy if this process wedges; unlinked on settle
-			// here and by the watchdog on every exit path.
-			const heartbeatPath = path.join(os.tmpdir(), `rpc-delegate-hb-${sessionId}.json`);
 			// Prompt temp file (written by childArgs at spawn): removed on the
 			// settled path here, and by the watchdog on orphan/not-settled paths.
 			const promptPath = agentPromptPath(sessionId);
@@ -397,7 +392,6 @@ export default function (pi: ExtensionAPI) {
 					sink,
 					watchdogPath: WATCHDOG,
 					stallGapMs: STALL_GAP_MS,
-					heartbeatPath,
 				},
 			});
 
@@ -474,13 +468,8 @@ export default function (pi: ExtensionAPI) {
 			if (transport?.alive()) transport.killHard();
 			a.stop();
 
-			// Heartbeat + prompt temp-file cleanup — the settled path owns both;
-			// the watchdog unlinks them on the orphan/not-settled paths.
-			try {
-				fs.rmSync(heartbeatPath, { force: true });
-			} catch {
-				/* best-effort */
-			}
+			// Prompt temp-file cleanup — the settled path owns it; the watchdog
+			// unlinks it on the orphan/not-settled paths.
 			try {
 				fs.rmSync(promptPath, { force: true });
 			} catch {

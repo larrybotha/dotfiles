@@ -248,7 +248,6 @@ function begin(a: A, overrides: Record<string, unknown> = {}) {
 			sink: sinkFor(a),
 			watchdogPath: "/tmp/watchdog.mjs",
 			stallGapMs: 180_000,
-			heartbeatPath: null,
 		},
 		...overrides,
 	} as never);
@@ -312,7 +311,7 @@ await ok("idle: illegal BEGIN fails loudly into error (validator shared with the
 		timeoutSecs: 300,
 		workingDir: "w",
 		artifactPaths: [],
-		launch: { pi: { command: "pi", args: [] }, parentPid: 1, sink: sinkFor(a), watchdogPath: "/w", stallGapMs: 180_000, heartbeatPath: null },
+		launch: { pi: { command: "pi", args: [] }, parentPid: 1, sink: sinkFor(a), watchdogPath: "/w", stallGapMs: 180_000 },
 	} as never);
 	await waitFor(a, (s) => isFinal(s), { timeout: 2000 });
 	assert.equal(a.getSnapshot().value, "error");

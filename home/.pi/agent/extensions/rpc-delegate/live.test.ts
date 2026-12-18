@@ -20,7 +20,7 @@
  *    watchdog must TERM the child process group (the sleep task would
  *    otherwise outlive everything).
  * 7. stall supervision — a 4s stall gap survives a 15s silently-running
- *    child tool (open-tool suppression) and the watchdog heartbeat file
+ *    child tool (open-tool suppression)
  *    ({t, open}) is written live.
  * 8. extensions param — a child spawned --no-extensions with
  *    -e …/web-search/index.ts reports the web-search tools (supervised
@@ -79,8 +79,6 @@ async function run(input: {
 	maxDepth?: number;
 	/** Stall gap override (default 180s) — small gaps prove suppression live. */
 	stallMs?: number;
-	/** Watchdog heartbeat file path (live check 7 asserts it). */
-	heartbeatPath?: string;
 }): Promise<RunResult> {
 	const sessionId = `live-check-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 	const a = createActor(wiredMachine);
@@ -110,7 +108,6 @@ async function run(input: {
 			sink,
 			watchdogPath: path.join(import.meta.dirname, "watchdog.mjs"),
 			stallGapMs: input.stallMs ?? 180_000,
-			heartbeatPath: input.heartbeatPath ?? null,
 		},
 	});
 
@@ -195,7 +192,6 @@ if (process.argv.includes("--orphan-victim")) {
 			sink: (ev: RpcEvent) => a.send(ev),
 			watchdogPath: path.join(import.meta.dirname, "watchdog.mjs"),
 			stallGapMs: 180_000,
-			heartbeatPath: null,
 		},
 	});
 	await waitFor(a, (s) => s.matches("running"), { timeout: 30_000 });
@@ -334,44 +330,23 @@ if (childPid) {
 	} catch { /* already dead */ }
 }
 
-// --- 7. stall supervision (open-tool suppression + heartbeat) ------------------
+// --- 7. stall supervision (open-tool suppression) ----------------------------
 
-console.log("== live check 7: stall supervision (suppression during a child tool + heartbeat file) ==");
-const hbPath = path.join(os.tmpdir(), `rpc-delegate-live-check-hb-${Date.now()}.json`);
-let hbSeen = false;
-let hbOpenPeak = 0;
-const hbWatch = setInterval(() => {
-	try {
-		const hb = JSON.parse(fs.readFileSync(hbPath, "utf8")) as { t: number; open: number };
-		hbSeen = true;
-		hbOpenPeak = Math.max(hbOpenPeak, hb.open);
-	} catch {
-		/* not written yet */
-	}
-}, 250);
+console.log("== live check 7: stall supervision (suppression during a child tool) ==");
 // 4s stall gap vs 15s of silence INSIDE a child bash tool: without open-tool
 // suppression the stall timer would cancel the run at ~4s.
 const stallRun = await run({
 	task: "Immediately run the bash tool with the command: sleep 15. This is mandatory: do not reply, do not stop, and do nothing else until it completes. After it completes, reply with exactly the single word DONE and stop.",
 	timeoutSecs: 120,
 	stallMs: 4000,
-	heartbeatPath: hbPath,
 });
-clearInterval(hbWatch);
-console.log(`  status=${stallRun.status} stallHit=${stallRun.stallHit} exit=${stallRun.childExit} hbSeen=${hbSeen} hbOpenPeak=${hbOpenPeak}`);
+console.log(`  status=${stallRun.status} stallHit=${stallRun.stallHit} exit=${stallRun.childExit}`);
 check(
 	"status is success (15s of silence inside a child tool must NOT trip the 4s stall gap)",
 	stallRun.status === "success",
 	`got ${stallRun.status} (${stallRun.failureDetail ?? ""})`,
 );
 check("stall not hit", stallRun.stallHit === false);
-check("heartbeat file written during the run", hbSeen);
-check("heartbeat observed an open child tool", hbOpenPeak >= 1, `peak open=${hbOpenPeak}`);
-try {
-	fs.rmSync(hbPath, { force: true });
-} catch {
-	/* already gone */
-}
 
 console.log("== live check 8: extensions param (child loads web-search via -e under --no-extensions) ==");
 const extRun = await run({

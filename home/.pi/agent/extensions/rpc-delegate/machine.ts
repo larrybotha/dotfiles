@@ -224,9 +224,6 @@ export interface SpawnLaunch {
 	 *  protocol bytes reset it, suppressed while a child tool is open, fires
 	 *  STALL_DETECTED on silence. Duration-agnostic hang detection. */
 	stallGapMs: number;
-	/** Heartbeat file path ({t, open} JSON) — the external watchdog enforces
-	 *  the same stall policy if the extension process itself wedges. */
-	heartbeatPath: string | null;
 }
 
 export type RpcEvent =

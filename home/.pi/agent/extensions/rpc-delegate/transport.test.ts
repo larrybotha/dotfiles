@@ -8,8 +8,8 @@
  * late response tolerated (not fatal), child death rejecting pending
  * commands, extension-UI dialog auto-cancel, flood survivability with no
  * delta forwarding, oversized-record drop policy, stderr tail capture,
- * stall supervision (silent child detected; open-tool suppression;
- * post-settle disarm; watchdog heartbeat file).
+ * stall supervision (silent child detected; open-tool suppression; post-settle
+ * disarm).
  */
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -37,7 +37,7 @@ interface Harness {
 
 async function startTransport(
 	mode: string,
-	stall?: { gapMs: number; heartbeatPath?: string; heartbeatIntervalMs?: number },
+	stall?: { gapMs: number },
 	): Promise<Harness> {
 	const events: RpcEvent[] = [];
 	const logs: string[] = [];
@@ -340,7 +340,7 @@ await ok("diagnostic log ring is capped and exposed as evidence", async () => {
 	h.transport.killHard();
 });
 
-// -- stall supervision (liveness timer, open-tool suppression, heartbeat) ------
+// -- stall supervision (liveness timer, open-tool suppression) -----------------
 
 await ok("stall: silent child (no tool open) → STALL_DETECTED once, stallMs exact", async () => {
 	const h = await startTransport("stall", { gapMs: 150 });
@@ -387,25 +387,6 @@ await ok("no stall option → no stall detection (opt-in behavior unchanged)", a
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(h.events.filter((e) => e.type === "STALL_DETECTED").length, 0);
 	h.transport.killHard();
-});
-
-await ok("heartbeat file written ({t, open}) for the external watchdog", async () => {
-	const hb = path.join(os.tmpdir(), `rpc-delegate-hb-test-${Date.now()}.json`);
-	const h = await startTransport("stall-open", {
-		gapMs: 150_000,
-		heartbeatPath: hb,
-		heartbeatIntervalMs: 50,
-	});
-	await h.transport.sendCommand({ type: "prompt", message: "go" }, 2000);
-	await waitForEvent(h, "TOOL_START", 5000);
-	await new Promise((r) => setTimeout(r, 200)); // heartbeat written mid-tool
-	const parsed = JSON.parse(fs.readFileSync(hb, "utf8")) as { t: number; open: number };
-	assert.equal(typeof parsed.t, "number");
-	assert.ok(Math.abs(Date.now() - parsed.t) < 5000, "heartbeat t is fresh");
-	assert.equal(parsed.open, 1); // mid-tool: open count surfaced for the watchdog
-	await waitForEvent(h, "AGENT_SETTLED", 10_000);
-	h.transport.killHard();
-	fs.rmSync(hb, { force: true });
 });
 
 console.log(`\n${passed} tests passed${failed > 0 ? `, ${failed} failed` : ""}`);
