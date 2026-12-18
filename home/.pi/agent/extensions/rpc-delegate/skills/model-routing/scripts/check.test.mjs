@@ -69,6 +69,7 @@ try {
 	const envRows = [
 		baseRow(),
 		{ ...baseRow(), fallbackFrom: "old-model", totalCostUsd: 0.1 }, // removed writer fields stay optional
+		{ ...baseRow(), codemodeEnabled: false, codemodeUsed: null, codemodeErrors: null },
 	];
 	fs.writeFileSync(envLog, `${envRows.map((r) => JSON.stringify(r)).join("\n")}\n`, "utf8");
 	const envRes = spawnSync(process.execPath, [SCRIPT, "--lint"], {
@@ -77,7 +78,7 @@ try {
 	});
 	const envOut = `${envRes.stdout}\n${envRes.stderr}`;
 	assert.equal(envRes.status, 0, `expected clean lint via env override, got ${envRes.status}\n${envOut}`);
-	assert.match(envOut, /telemetry rows: 2/);
+	assert.match(envOut, /telemetry rows: 3/);
 
 	// Failure-class parity: one ordered pattern list drives both routes.
 	for (const entry of FAILURE_PATTERNS) {

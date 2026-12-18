@@ -234,9 +234,6 @@ or in-flight), auto-appended by the extension at:
   "runSecs": 40,
   "artifactOk": true,
   "artifactPolicy": "stopReason",
-  "codemodeEnabled": false,
-  "codemodeUsed": false,
-  "codemodeErrors": 0,
   "note": "one-line takeaway"
 }
 ```
@@ -247,21 +244,16 @@ free-tier-403 | param-400 | unavailable-400 | spawn-enoent | other`
 `source` is the provenance marker (`rpc-delegate`); rows without it
 are pre-writer legacy — summarized by `--lint`, excluded from re-rank
 flags. `archetype` comes from the `archetype` tool param and may be
-null when omitted. `codemodeEnabled` is the resolved extension/tool
-selection (`builtin:codemode` loaded and not excluded by the tool
-selection; null before resolution), `codemodeUsed` is true when the child
-issued at least one outer `codemode` tool call, and `codemodeErrors` counts
-outer `codemode` calls that ended in error. Rejected and in-flight rows
-carry null usage counters. Terminal rows carry the failure detail in `note`
+null when omitted. Rejected rows carry null usage counters and a
+`rejected:` note prefix. Terminal rows carry the failure detail in `note`
 when any exists (machine `failureDetail` → last assistant error →
 stderr tail, ≤140 chars, credential-shaped substrings redacted —
 authorization/bearer/api-key/sk-token shapes) — an empty note on a
 failure row means every surface was blank. Old `fallbackFrom` /
-`totalCostUsd` fields are optional legacy data. `stopReason` domain:
+`totalCostUsd` / `codemodeEnabled` / `codemodeUsed` / `codemodeErrors`
+fields are optional legacy data. `stopReason` domain:
 `stop | success | error | aborted | pending | length | deferred | toolUse` —
-novel values warn, malformed values fail lint. Rejected and in-flight
-rows carry `note` prefixes (`rejected:` / `tool return in flight`)
-with null run facts.
+novel values warn, malformed values fail lint.
 
 `modelSource`: `pinned | registry | default | null` — where the
 resolved (provider, model) pair came from. `pinned` = the call supplied

@@ -24,7 +24,7 @@ import {
 	MAX_AGENT_BODY_BYTES,
 	type AgentConfig,
 } from "./agents.ts";
-import { appendTelemetryRow, attemptFailed, buildResultText, codemodeConfig, newSessionId, RE_DELEGATE_GUIDANCE, resolveDelegation } from "./index.ts";
+import { appendTelemetryRow, attemptFailed, buildResultText, codemodeWarning, newSessionId, RE_DELEGATE_GUIDANCE, resolveDelegation } from "./index.ts";
 import { collectArtifacts } from "./collector.ts";
 import {
 	buildSummary,
@@ -640,23 +640,6 @@ await ok("tool + UI evidence rings: counts and last-N tool names", async () => {
 	assert.equal(c.toolCalls, 12);
 	assert.equal(c.uiRequests, 1);
 	assert.deepEqual(c.lastToolNames, ["tool-4", "tool-5", "tool-6", "tool-7", "tool-8", "tool-9", "tool-10", "tool-11"]);
-});
-
-await ok("codemode evidence: outer codemode calls and errors counted", async () => {
-	const stub = makeStubs();
-	const a = makeActor(stub);
-	begin(a);
-	await waitFor(a, (s) => s.matches("running"), { timeout: 2000 });
-	a.send({ type: "TOOL_START", toolName: "codemode" });
-	a.send({ type: "TOOL_END", toolName: "codemode", isError: true });
-	a.send({ type: "TOOL_START", toolName: "codemode" });
-	a.send({ type: "TOOL_END", toolName: "codemode", isError: false });
-	a.send({ type: "AGENT_SETTLED" });
-	await waitFor(a, (s) => isFinal(s), { timeout: 2000 });
-	const c = a.getSnapshot().context;
-	assert.equal(c.toolCalls, 2);
-	assert.equal(c.codemodeCalls, 2);
-	assert.equal(c.codemodeErrors, 1);
 });
 
 // --- fast completion race -------------------------------------------------------
@@ -1397,25 +1380,19 @@ await ok("resolveDelegation: unknown agent -> error", () => {
 
 // --- session id + telemetry -------------------------------------------------------
 
-await ok("codemodeConfig: builtin load + tool selection pairing", () => {
-	let c = codemodeConfig(["builtin:codemode"], ["read", "codemode"]);
-	assert.equal(c.enabled, true);
-	assert.deepEqual(c.warnings, []);
-	c = codemodeConfig(["builtin:codemode"], ["read"]);
-	assert.equal(c.enabled, false);
-	assert.match(c.warnings[0]!, /extension is inactive/);
-	c = codemodeConfig(null, ["codemode"]);
-	assert.equal(c.enabled, false);
-	assert.match(c.warnings[0]!, /tool is unavailable/);
-	c = codemodeConfig(["builtin:codemode"], null);
-	assert.equal(c.enabled, true);
-	assert.deepEqual(c.warnings, []);
-	c = codemodeConfig(["builtin:codemode"], ["+read", "-codemode"]);
-	assert.equal(c.enabled, false);
-	assert.match(c.warnings[0]!, /extension is inactive/);
-	c = codemodeConfig(null, ["+read", "+codemode"]);
-	assert.equal(c.enabled, false);
-	assert.match(c.warnings[0]!, /tool is unavailable/);
+await ok("codemodeWarning: simple builtin + plain-list warning", () => {
+	assert.match(
+		codemodeWarning(["builtin:codemode"], ["read"])!,
+		/plain list without "codemode"/,
+	);
+	assert.match(
+		codemodeWarning(["builtin:codemode"], ["read", "code*"])!,
+		/plain list without "codemode"/,
+	);
+	assert.equal(codemodeWarning(["builtin:codemode"], ["read", "codemode"]), null);
+	assert.equal(codemodeWarning(["builtin:codemode"], null), null);
+	assert.equal(codemodeWarning(null, ["codemode"]), null);
+	assert.equal(codemodeWarning(["builtin:codemode"], ["+read", "-codemode"]), null);
 });
 
 await ok("newSessionId: rpc-delegate-<uuid> shape", () => {
@@ -1446,8 +1423,6 @@ function fakeDetails(): Parameters<typeof appendTelemetryRow>[0] {
 		stderr: "",
 		logs: [],
 		toolCalls: 0,
-		codemodeUsed: false,
-		codemodeErrors: 0,
 		lastToolNames: [],
 		agentEndWillRetry: 0,
 		uiRequests: 0,
@@ -1462,7 +1437,7 @@ function fakeDetails(): Parameters<typeof appendTelemetryRow>[0] {
 	};
 }
 
-await ok("appendTelemetryRow: modelSource/agent + bounded note (no fallback fields)", () => {
+await ok("appendTelemetryRow: one row shape + null mask + bounded note", () => {
 	const dir = agentTmpDir();
 	const log = path.join(dir, "telemetry.jsonl");
 	const meta = {
@@ -1470,17 +1445,11 @@ await ok("appendTelemetryRow: modelSource/agent + bounded note (no fallback fiel
 		artifactPolicy: "stopReason",
 		depth: 0,
 		parentSessionId: null,
-		codemodeEnabled: false,
 	};
 	appendTelemetryRow(fakeDetails(), { ...meta, modelSource: "registry", agent: "scout" }, log);
 	appendTelemetryRow(
 		fakeDetails(),
 		{ ...meta, kind: "rejected" as const, modelSource: null, agent: null },
-		log,
-	);
-	appendTelemetryRow(
-		fakeDetails(),
-		{ ...meta, kind: "inFlight" as const, modelSource: "pinned", agent: null },
 		log,
 	);
 	appendTelemetryRow(
@@ -1493,22 +1462,23 @@ await ok("appendTelemetryRow: modelSource/agent + bounded note (no fallback fiel
 		.trim()
 		.split("\n")
 		.map((l) => JSON.parse(l));
-	assert.equal(rows.length, 4);
-	assert.ok(rows[3].note.length <= 140);
-	assert.equal("fallbackFrom" in rows[3], false);
-	assert.equal("totalCostUsd" in rows[3], false);
+	assert.equal(rows.length, 3);
+	const keys = Object.keys(rows[0]).sort();
+	assert.deepEqual(Object.keys(rows[1]).sort(), keys);
+	assert.deepEqual(Object.keys(rows[2]).sort(), keys);
+	assert.ok(rows[2].note.length <= 140);
+	assert.equal(rows[1].note.startsWith("rejected:"), true);
+	for (const row of rows) {
+		for (const removed of ["fallbackFrom", "totalCostUsd", "codemodeEnabled", "codemodeUsed", "codemodeErrors"]) {
+			assert.equal(removed in row, false, `unexpected removed field ${removed}`);
+		}
+	}
 	assert.equal(rows[0].modelSource, "registry");
 	assert.equal(rows[0].agent, "scout");
 	assert.equal(rows[1].modelSource, null);
 	assert.equal(rows[1].agent, null);
+	assert.equal(rows[1].artifactOk, null); // rejected row null-masked via blank details
 	assert.equal(rows[2].modelSource, "pinned");
-	assert.ok("modelSource" in rows[0]);
-	assert.ok("agent" in rows[0]);
-	assert.equal(rows[0].codemodeEnabled, false);
-	assert.equal(rows[0].codemodeUsed, false);
-	assert.equal(rows[0].codemodeErrors, 0);
-	assert.equal(rows[1].codemodeUsed, null);
-	assert.equal(rows[1].codemodeErrors, null);
 });
 
 await ok("buildResultText: diagnostics ring surfaced on error, hidden on success", () => {

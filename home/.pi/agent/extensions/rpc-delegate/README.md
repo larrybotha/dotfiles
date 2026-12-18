@@ -32,15 +32,10 @@ loading this extension's own path re-enables delegation in the child -
 warn-not-block, depth-bounded.
 
 Child codemode is off by default: `--no-extensions` disables
-`builtin:codemode`, so `defaultTools: ["+codemode"]` alone does not enable it
-in a child. Opt in by passing `extensions: ["builtin:codemode"]` and selecting
-the tool: with no `tools` param the child's default tool selection must
-include codemode; with a `tools` selection include `"codemode"` in a plain
-list, or `"+codemode"` in a `+` / `-` list. A loaded codemode extension whose
-tool selection excludes codemode produces an inactive extension and no
-codemode tool. A tool selection naming codemode without loading
-`builtin:codemode` produces an unavailable tool. Both cases surface a warning
-in the result.
+`builtin:codemode`, so opt in by passing `extensions: ["builtin:codemode"]`.
+If `tools` is a plain list that omits `codemode` while the builtin extension
+is loaded, the result surfaces a simple warning. Delta (`+`/`-`) tool lists
+and glob patterns are not inferred; the child remains authoritative.
 
 ### Agent registry
 
@@ -72,8 +67,8 @@ top-level call to grant one more level.
 
 ## Telemetry
 
-One JSONL row per return in `telemetry.jsonl` — settled, param-rejected, or
-in-flight. Schema and field semantics:
+One JSONL row per return in `telemetry.jsonl` — terminal or param-rejected.
+Schema and field semantics:
 `skills/model-routing/references/model-routing.md`.
 A failed attempt is never retried automatically. The result appends static
 re-delegate guidance (`see route.mjs --archetype` in the model-routing

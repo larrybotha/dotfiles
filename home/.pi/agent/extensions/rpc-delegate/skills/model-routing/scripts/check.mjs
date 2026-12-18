@@ -89,12 +89,12 @@ const HARD_VERDICTS = new Set(['reachable', 'retired', ...PROBE_CLASSES]);
 // after their first appearance in the log — rows before adoption are
 // legacy (summarized, not defects); rows after are writer regressions.
 const TELEMETRY_HARD_KEYS = ['ts', 'provider', 'model', 'stopReason', 'artifactOk'];
-// Removed writer fields (fallbackFrom, totalCostUsd) remain optional legacy
-// data: unknown keys are ignored, never required.
+// Removed writer fields (fallbackFrom, totalCostUsd, codemode*) remain
+// optional legacy data: unknown keys are ignored, never required.
 const TELEMETRY_SOFT_KEYS = [
 	'archetype', 'stallHit', 'failureClass', 'tokensIn', 'tokensOut',
 	'costUsd', 'runSecs', 'note', 'source', 'artifactPolicy',
-	'modelSource', 'agent', 'codemodeEnabled', 'codemodeUsed', 'codemodeErrors',
+	'modelSource', 'agent',
 ];
 // stopReason protocol values observed in live rows + machine.ts domain
 // (error/aborted/pending fail; length/deferred surface as notes). Novel

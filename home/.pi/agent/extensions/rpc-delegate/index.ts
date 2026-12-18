@@ -159,10 +159,6 @@ interface RpcDelegateDetails {
 	/** Capped transport diagnostic ring — surfaced on error results. */
 	logs: string[];
 	toolCalls: number;
-	/** `codemode` outer tool calls observed (script runs). */
-	codemodeUsed: boolean;
-	/** `codemode` outer tool calls that ended in error. */
-	codemodeErrors: number;
 	lastToolNames: string[];
 	agentEndWillRetry: number;
 	uiRequests: number;
@@ -370,46 +366,20 @@ function childArgs(input: {
 
 const CODEMODE_BUILTIN = "builtin:codemode";
 
-function toolPatternMatches(pattern: string, name: string): boolean {
-	const parts = pattern.split("*").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-	return new RegExp(`^${parts.join(".*")}$`).test(name);
-}
-
-/** Codemode opt-in facts: the built-in extension loads under the child's
- *  `--no-extensions`, and the tool selection must keep the codemode tool.
- *  `tools: null` leaves selection to the child's defaults. */
-export function codemodeConfig(
+/** Simple advisory warning for the one unambiguous footgun: the built-in
+ *  codemode extension is loaded, `tools` is a plain list, and it omits
+ *  `codemode`. Delta/glob tool syntax and the reverse case (selecting
+ *  codemode without the extension) are left to the child. */
+export function codemodeWarning(
 	extensions: string[] | null,
 	tools: string[] | null,
-): { enabled: boolean; warnings: string[] } {
+): string | null {
 	const builtinLoaded = (extensions ?? []).some((e) => e.trim() === CODEMODE_BUILTIN);
-	let selected: boolean | null = null;
-	if (tools !== null) {
-		const entries = tools.map((t) => t.trim());
-		const delta = entries.length > 0 && entries.every((t) => t.startsWith("+") || t.startsWith("-"));
-		if (delta) {
-			for (const entry of entries) {
-				const pattern = entry.slice(1);
-				if (!toolPatternMatches(pattern, "codemode")) continue;
-				selected = entry.startsWith("+");
-			}
-		} else {
-			selected = entries.some((entry) => toolPatternMatches(entry, "codemode"));
-		}
-	}
-
-	const warnings: string[] = [];
-	if (selected === false && builtinLoaded) {
-		warnings.push(
-			`⚠ extensions loads "${CODEMODE_BUILTIN}" but the tools selection excludes codemode — the extension is inactive, so the child has no codemode tool`,
-		);
-	}
-	if (selected === true && !builtinLoaded) {
-		warnings.push(
-			`⚠ tools selects codemode but extensions does not load "${CODEMODE_BUILTIN}" — the child's --no-extensions disables the built-in codemode extension, so the tool is unavailable`,
-		);
-	}
-	return { enabled: builtinLoaded && selected !== false, warnings };
+	if (!builtinLoaded || tools === null) return null;
+	const entries = tools.map((t) => t.trim());
+	if (entries.some((e) => e.startsWith("+") || e.startsWith("-"))) return null;
+	if (entries.includes("codemode")) return null;
+	return `⚠ extensions loads "${CODEMODE_BUILTIN}" but tools is a plain list without "codemode" — the child will not have the codemode tool`;
 }
 
 /** Warn-not-block: an `extensions` entry that resolves to this very extension
@@ -617,8 +587,6 @@ function blankDetails(task: string): RpcDelegateDetails {
 		stderr: "",
 		logs: [],
 		toolCalls: 0,
-		codemodeUsed: false,
-		codemodeErrors: 0,
 		lastToolNames: [],
 		agentEndWillRetry: 0,
 		uiRequests: 0,
@@ -664,8 +632,6 @@ function detailsFromSnapshot(
 		stderr,
 		logs,
 		toolCalls: c.toolCalls,
-		codemodeUsed: c.codemodeCalls > 0,
-		codemodeErrors: c.codemodeErrors,
 		lastToolNames: c.lastToolNames,
 		agentEndWillRetry: c.agentEndWillRetry,
 		uiRequests: c.uiRequests,
@@ -814,10 +780,10 @@ function noteText(parts: (string | null)[]): string {
 	return "";
 }
 
-/** v2 (C-lite): one JSONL row per rpc_delegate_task return — settled,
- *  param-rejected, or still-in-flight. Fact capture only — never
- *  read for routing; no task text logged; best-effort.
- *
+/** One JSONL row shape per rpc_delegate_task return — terminal or
+ *  param-rejected. Fact capture only — never read for routing; no task
+ *  text logged; best-effort. Rejected rows use the blank-details null
+ *  skeleton, so run facts mask to null through the same `?? null` path.
  *  `modelSource` / `agent` are required meta fields: a call site cannot
  *  forget them. On resolution-failure rejections both are null (no model
  *  was resolved — never `"default"`). */
@@ -826,16 +792,14 @@ export function appendTelemetryRow(
 	meta: {
 		archetype: string | null;
 		artifactPolicy: string;
-		kind?: "rejected" | "inFlight";
+		kind?: "rejected";
 		depth: number;
 		parentSessionId: string | null;
 		modelSource: ModelSource | null;
 		agent: string | null;
-		codemodeEnabled: boolean | null;
 	},
 	path = TELEMETRY_PATH,
 ): void {
-	const early = meta.kind != null; // rejected / in-flight: no run facts to log
 	try {
 		const row = {
 			ts: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
@@ -845,24 +809,18 @@ export function appendTelemetryRow(
 			archetype: meta.archetype,
 			modelSource: meta.modelSource,
 			agent: meta.agent,
-			provider: d.provider,
-			model: d.childModelId,
-			stopReason: d.stopReason,
-			stallHit: d.stallHit,
-			failureClass: early ? null : d.failureClass,
-			tokensIn: early ? null : (d.usage?.tokens?.input ?? null),
-			tokensOut: early ? null : (d.usage?.tokens?.output ?? null),
-			costUsd: early || typeof d.usage?.cost !== "number" ? null : d.usage.cost,
-			runSecs: early || d.runDurationMs == null ? null : Math.round(d.runDurationMs / 1000),
-			artifactOk: early
-				? null
-				: d.artifacts.length > 0
-					? d.artifacts.every(isCollected)
-					: null,
+			provider: d.provider ?? null,
+			model: d.childModelId ?? null,
+			stopReason: d.stopReason ?? null,
+			stallHit: d.stallHit ?? false,
+			failureClass: d.failureClass ?? null,
+			tokensIn: d.usage?.tokens?.input ?? null,
+			tokensOut: d.usage?.tokens?.output ?? null,
+			costUsd: typeof d.usage?.cost === "number" ? d.usage.cost : null,
+			runSecs: d.runDurationMs == null ? null : Math.round(d.runDurationMs / 1000),
+			artifactOk:
+				d.artifacts.length > 0 ? d.artifacts.every(isCollected) : null,
 			artifactPolicy: meta.artifactPolicy,
-			codemodeEnabled: meta.codemodeEnabled,
-			codemodeUsed: early ? null : d.codemodeUsed,
-			codemodeErrors: early ? null : d.codemodeErrors,
 			// On failures the note must be self-describing — F12: 15 of 18
 			// flagged rows logged an empty note (provider errors leave
 			// failureDetail null; the text lives in lastAssistantError/stderr)
@@ -870,9 +828,7 @@ export function appendTelemetryRow(
 			note:
 				meta.kind === "rejected"
 					? `rejected: ${noteText([d.failureDetail])}`
-					: meta.kind === "inFlight"
-						? `tool return in flight (status ${d.status}) — no terminal row`
-						: noteText([d.failureDetail, d.lastAssistantError, d.stderr]),
+					: noteText([d.failureDetail, d.lastAssistantError, d.stderr]),
 		};
 		fs.appendFileSync(path, `${JSON.stringify(row)}\n`, "utf8");
 	} catch {
@@ -1019,9 +975,7 @@ export default function (pi: ExtensionAPI) {
 
 			// Rejection path — no actor. `modelSource`/`agent` are null on
 			// resolution failures; when resolution succeeded but validation
-			// failed they carry the resolved values. Codemode config follows the
-			// same rule: null before tool/extension resolution.
-			let resolvedCodemodeEnabled: boolean | null = null;
+			// failed they carry the resolved values.
 			const reject = (
 				violation: string,
 				extra?: {
@@ -1046,7 +1000,6 @@ export default function (pi: ExtensionAPI) {
 					parentSessionId,
 					modelSource: extra?.modelSource ?? null,
 					agent: extra?.agentName ?? null,
-					codemodeEnabled: resolvedCodemodeEnabled,
 				});
 				return {
 					content: [{ type: "text" as const, text: `Rejected: ${violation}` }],
@@ -1086,8 +1039,7 @@ export default function (pi: ExtensionAPI) {
 				resolved = resolveDelegation({ provider, model, tools, agentPrompt }, []);
 			}
 			if ("error" in resolved) return reject(resolved.error);
-			const codemode = codemodeConfig(extensions ?? null, resolved.tools);
-			resolvedCodemodeEnabled = codemode.enabled;
+			const codemodeWarn = codemodeWarning(extensions ?? null, resolved.tools);
 
 			// `paramsViolation` does not cover `agentPrompt`; the resolved prompt
 			// (from call or registry) is capped here, byte-measured.
@@ -1133,7 +1085,7 @@ export default function (pi: ExtensionAPI) {
 			// the bash route was never blocked; the depth budget still bounds it).
 			const selfWarnings = [
 				...registryWarnings,
-				...codemode.warnings,
+				...(codemodeWarn ? [codemodeWarn] : []),
 				...(extensions == null ? [] : selfLoadWarnings(extensions, workingDir)),
 			];
 			// Watchdog heartbeat file — the external orphan watchdog enforces
@@ -1239,16 +1191,6 @@ export default function (pi: ExtensionAPI) {
 					resolved.agentName,
 					ev?.logs ?? [],
 				);
-				appendTelemetryRow(d, {
-					archetype: archetype ?? null,
-					artifactPolicy,
-					kind: "inFlight",
-					depth: DEPTH,
-					parentSessionId,
-					modelSource: attempt.modelSource,
-					agent: resolved.agentName,
-					codemodeEnabled: codemode.enabled,
-				});
 				return {
 					content: [
 						{
@@ -1288,7 +1230,6 @@ export default function (pi: ExtensionAPI) {
 				parentSessionId,
 				modelSource: attempt.modelSource,
 				agent: resolved.agentName,
-				codemodeEnabled: codemode.enabled,
 			});
 			return result;
 			};
