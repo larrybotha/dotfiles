@@ -24,7 +24,7 @@ import {
 	MAX_AGENT_BODY_BYTES,
 	type AgentConfig,
 } from "./agents.ts";
-import { appendTelemetryRow, attemptFailed, buildResultText, codemodeWarning, newSessionId, RE_DELEGATE_GUIDANCE, resolveDelegation } from "./index.ts";
+import { appendTelemetryRow, attemptFailed, buildResultText, codemodeWarning, newSessionId, RE_DELEGATE_GUIDANCE, RESULT_CAPS, resultFacts, resolveDelegation, toDetails } from "./index.ts";
 import { collectArtifacts } from "./collector.ts";
 import {
 	buildSummary,
@@ -1479,6 +1479,78 @@ await ok("appendTelemetryRow: one row shape + null mask + bounded note", () => {
 	assert.equal(rows[1].agent, null);
 	assert.equal(rows[1].artifactOk, null); // rejected row null-masked via blank details
 	assert.equal(rows[2].modelSource, "pinned");
+});
+
+await ok("toDetails: single context + evidence projection; rejection nulls run facts", () => {
+	const ctx = {
+		...initialContext(),
+		task: "t",
+		provider: "openai",
+		childModelId: "gpt-child",
+		failureDetail: "Model access is disabled",
+		transport: {
+			getEvidence: () => ({
+				stderrTail: "stderr-surf",
+				assistantTextTail: "tail-surf",
+				logs: ["log-surf"],
+				lastRecordAt: 1,
+				openTools: 0,
+			}),
+		} as unknown as TransportHandle,
+	};
+	const d = toDetails("error", ctx, { agentName: "scout" });
+	assert.equal(d.status, "error");
+	assert.equal(d.agent, "scout");
+	assert.equal(d.stderr, "stderr-surf");
+	assert.equal(d.assistantTextTail, "tail-surf");
+	assert.deepEqual(d.logs, ["log-surf"]);
+	assert.equal(d.failureClass, "access-403");
+	assert.match(d.summary, /Model access is disabled/);
+
+	const rejected = toDetails(
+		"error",
+		{ ...initialContext(), task: "t" },
+		{ rejected: "bad params", agentName: null },
+	);
+	assert.equal(rejected.rejected, "bad params");
+	assert.equal(rejected.summary, "bad params");
+	assert.equal(rejected.failureDetail, "bad params");
+	assert.equal(rejected.failureClass, null);
+	assert.equal(rejected.agent, null);
+});
+
+await ok("resultFacts + buildResultText: one fact list, consistent caps", () => {
+	const d = {
+		...fakeDetails(),
+		status: "timeout" as const,
+		agent: "scout",
+		provider: "openai",
+		childModelId: "gpt-child",
+		stopReason: "error",
+		failureClass: "other",
+		stallHit: true,
+		deadlineHit: true,
+		childExit: 1,
+		toolCalls: 2,
+		lastToolNames: ["bash", "read"],
+		agentEndWillRetry: 1,
+		uiRequests: 1,
+		usage: { tokens: { totalTokens: 1234 }, cost: 0.12 },
+		runDurationMs: 61_000,
+		totalDurationMs: 125_000,
+		stderr: "e".repeat(2000),
+		logs: ["x".repeat(2000)],
+	};
+	const facts = resultFacts(d);
+	assert.ok(facts.some((f) => f.group === "run" && f.key === "failureClass" && f.value === "other"));
+	assert.ok(facts.some((f) => f.group === "activity" && f.key === "toolCalls" && f.value === "2"));
+	assert.ok(facts.some((f) => f.group === "usage" && f.key === "tokens"));
+	const text = buildResultText(d);
+	for (const f of facts) assert.ok(text.includes(`${f.label}: ${f.value}`), `missing fact ${f.label}`);
+	assert.ok(text.includes("e".repeat(RESULT_CAPS.stderr)));
+	assert.equal(text.includes("e".repeat(RESULT_CAPS.stderr + 1)), false);
+	assert.ok(text.includes("x".repeat(RESULT_CAPS.diagnostics)));
+	assert.equal(text.includes("x".repeat(RESULT_CAPS.diagnostics + 1)), false);
 });
 
 await ok("buildResultText: diagnostics ring surfaced on error, hidden on success", () => {

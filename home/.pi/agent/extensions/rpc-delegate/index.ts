@@ -51,6 +51,7 @@ import {
 	evaluateSuccess,
 	formatDuration,
 	isCollected,
+	initialContext,
 	isRec,
 	runDurationMs,
 	totalDurationMs,
@@ -564,54 +565,21 @@ export const wiredMachine = rpcMachine.provide({
 // Tool result builders — machine snapshot + transport evidence only
 // ---------------------------------------------------------------------------
 
-/** Null skeleton for a pre-spawn rejection — no actor, no run facts. One
- *  definition so a new RpcDelegateDetails field is added once, not twice. */
-function blankDetails(task: string): RpcDelegateDetails {
-	return {
-		status: "error",
-		sessionId: "",
-		childSessionId: null,
-		childModelId: null,
-		provider: null,
-		childPid: null,
-		childExit: null,
-		promptDisposition: null,
-		stopReason: null,
-		lastAssistantError: null,
-		task,
-		agentPrompt: null,
-		agent: null,
-		artifacts: [],
-		summary: "",
-		assistantTextTail: "",
-		stderr: "",
-		logs: [],
-		toolCalls: 0,
-		lastToolNames: [],
-		agentEndWillRetry: 0,
-		uiRequests: 0,
-		usage: null,
-		runDurationMs: null,
-		totalDurationMs: null,
-		deadlineHit: false,
-		stallHit: false,
-		failureDetail: null,
-		protoFatal: null,
-		failureClass: null,
-	};
+/** Single details projection: machine state + context (+ transport
+ *  evidence) → RpcDelegateDetails. Rejections pass a blank initial context
+ *  plus `opts.rejected` (null run facts mask through the same fields). */
+export interface DetailsOptions {
+	agentName?: string | null;
+	rejected?: string;
 }
 
-function detailsFromSnapshot(
-	a: Actor<typeof wiredMachine>,
-	assistantTextTail: string,
-	stderr: string,
-	agentName: string | null = null,
-	logs: string[] = [],
+export function toDetails(
+	stateName: string,
+	c: RpcContext,
+	opts: DetailsOptions = {},
 ): RpcDelegateDetails {
-	const snap = a.getSnapshot();
-	const c: RpcContext = snap.context;
-	const stateName = String(snap.value);
-	const summary = summaryForSnapshot(stateName, c, assistantTextTail);
+	const ev = c.transport?.getEvidence();
+	const assistantTextTail = ev?.assistantTextTail ?? "";
 	const d: RpcDelegateDetails = {
 		status: statusOf(stateName),
 		sessionId: c.sessionId,
@@ -625,12 +593,12 @@ function detailsFromSnapshot(
 		lastAssistantError: c.lastAssistantError,
 		task: c.task,
 		agentPrompt: c.agentPrompt,
-		agent: agentName,
+		agent: opts.agentName ?? null,
 		artifacts: c.artifacts,
-		summary,
+		summary: opts.rejected ?? summaryForSnapshot(stateName, c, assistantTextTail),
 		assistantTextTail,
-		stderr,
-		logs,
+		stderr: ev?.stderrTail ?? "",
+		logs: ev?.logs ?? [],
 		toolCalls: c.toolCalls,
 		lastToolNames: c.lastToolNames,
 		agentEndWillRetry: c.agentEndWillRetry,
@@ -640,12 +608,28 @@ function detailsFromSnapshot(
 		totalDurationMs: totalDurationMs(c),
 		deadlineHit: c.deadlineHit,
 		stallHit: c.stallHit,
-		failureDetail: c.failureDetail,
+		failureDetail: opts.rejected ?? c.failureDetail,
 		protoFatal: c.protoFatal,
-		failureClass: null, // set below from the full failure surfaces
+		failureClass: null,
+		...(opts.rejected ? { rejected: opts.rejected } : {}),
 	};
-	d.failureClass = classifyFailure(d);
+	d.failureClass = opts.rejected ? null : classifyFailure(d);
 	return d;
+}
+
+export const RESULT_CAPS = {
+	stderr: 1000,
+	diagnostics: 1000,
+	assistant: 2000,
+	artifact: 2000,
+} as const;
+
+function capText(text: string, cap: number): string {
+	return text.length > cap ? `${text.slice(0, cap)}…` : text;
+}
+
+function capTail(text: string, cap: number): string {
+	return text.length > cap ? text.slice(-cap) : text;
 }
 
 /** Raw usage/duration numbers shared by the text result and the TUI
@@ -664,23 +648,58 @@ function usageSummary(d: RpcDelegateDetails): {
 	};
 }
 
+export type ResultFactGroup = "run" | "activity" | "usage";
+export interface ResultFact {
+	key: string;
+	group: ResultFactGroup;
+	label: string;
+	value: string;
+}
+
+/** One fact list for both the text result and the TUI renderer. */
+export function resultFacts(d: RpcDelegateDetails): ResultFact[] {
+	const facts: ResultFact[] = [];
+	const add = (group: ResultFactGroup, key: string, label: string, value: string) => {
+		facts.push({ group, key, label, value });
+	};
+	if (d.agent) add("run", "agent", "agent", d.agent);
+	if (d.promptDisposition) add("run", "disposition", "disposition", d.promptDisposition);
+	if (d.stopReason) add("run", "stopReason", "stop reason", d.stopReason);
+	if (d.failureClass) add("run", "failureClass", "failure class", d.failureClass);
+	if (d.stallHit) add("run", "stall", "stall", "cancelled");
+	if (d.deadlineHit) add("run", "deadline", "deadline", "hit");
+	if (d.childExit !== null) add("run", "childExit", "child exit", String(d.childExit));
+	if (d.childModelId) add("run", "model", "model", d.childModelId);
+	if (d.provider) add("run", "provider", "provider", d.provider);
+
+	if (d.toolCalls > 0) add("activity", "toolCalls", "tool calls", String(d.toolCalls));
+	if (d.lastToolNames.length > 0) add("activity", "lastTools", "last tools", d.lastToolNames.join(", "));
+	if (d.agentEndWillRetry > 0) add("activity", "retries", "retry-continue ends", String(d.agentEndWillRetry));
+	if (d.uiRequests > 0) add("activity", "ui", "UI requests (auto-handled)", String(d.uiRequests));
+
+	const u = usageSummary(d);
+	if (d.usage || u.costUsd !== null) {
+		add("usage", "tokens", "tokens", u.tokens ? `${u.tokens.toLocaleString()} tokens` : "tokens unavailable");
+		if (u.costUsd !== null) add("usage", "cost", "cost", `$${u.costUsd.toFixed(4)}`);
+	}
+	if (u.runMs !== null) add("usage", "run", "run", formatDuration(u.runMs));
+	if (u.totalMs !== null) add("usage", "total", "total", formatDuration(u.totalMs));
+	return facts;
+}
+
 export function buildResultText(d: RpcDelegateDetails): string {
+	const facts = resultFacts(d);
+	const byGroup = (group: ResultFactGroup) => facts.filter((f) => f.group === group);
 	let text = `## rpc_delegate_task — ${d.status}\n\n${d.summary}`;
 
 	if (d.promptDisposition === "queued") {
 		text += `\n\nNote: disposition was "queued" — unexpected on a one-shot child (no prior run).`;
 	}
-	if (d.promptDisposition) {
-		text += `\n\nDisposition: ${d.promptDisposition}`;
-	}
-	if (d.stopReason) {
-		text += `\nFinal assistant stopReason: ${d.stopReason}`;
-	}
-	if (d.failureClass) {
-		text += `\nFailure class: ${d.failureClass}`;
-	}
-	if (d.status === "error" && d.childExit !== null && d.childExit !== 0) {
-		text += `\nChild exit code: ${d.childExit}`;
+
+	const runFacts = byGroup("run");
+	if (runFacts.length > 0) {
+		text += `\n\n### Run\n`;
+		for (const f of runFacts) text += `\n- ${f.label}: ${f.value}`;
 	}
 
 	if (d.artifacts.length > 0) {
@@ -698,33 +717,22 @@ export function buildResultText(d: RpcDelegateDetails): string {
 		}
 	}
 
-	const toolBits: string[] = [];
-	if (d.toolCalls > 0) toolBits.push(`${d.toolCalls} tool call(s)`);
-	if (d.lastToolNames.length > 0) toolBits.push(`last: ${d.lastToolNames.join(", ")}`);
-	if (d.agentEndWillRetry > 0) toolBits.push(`${d.agentEndWillRetry} retry-continue agent end(s)`);
-	if (d.uiRequests > 0) toolBits.push(`${d.uiRequests} extension UI request(s) (auto-handled)`);
-	if (toolBits.length > 0) {
-		text += `\n\n### Child activity\n\n${toolBits.join(" · ")}`;
+	const activityFacts = byGroup("activity");
+	if (activityFacts.length > 0) {
+		text += `\n\n### Child activity\n\n${activityFacts.map((f) => `${f.label}: ${f.value}`).join(" · ")}`;
 	}
 
-	const durBits: string[] = [];
-	if (d.runDurationMs !== null) durBits.push(`run ${formatDuration(d.runDurationMs)}`);
-	if (d.totalDurationMs !== null) durBits.push(`total ${formatDuration(d.totalDurationMs)}`);
-	const usage = usageSummary(d);
-	if (d.usage || usage.costUsd !== null) {
-		const cost = usage.costUsd !== null ? ` · $${usage.costUsd.toFixed(4)}` : "";
-		const dur = durBits.length > 0 ? ` · ${durBits.join(" · ")}` : "";
-		text += `\n\n### Usage\n\n${usage.tokens ? `${usage.tokens.toLocaleString()} tokens` : "tokens unavailable"}${cost}${dur}`;
-	} else if (durBits.length > 0) {
-		text += `\n\n### Usage\n\n${durBits.join(" · ")}`;
+	const usageFacts = byGroup("usage");
+	if (usageFacts.length > 0) {
+		text += `\n\n### Usage\n\n${usageFacts.map((f) => `${f.label}: ${f.value}`).join(" · ")}`;
 	}
 
 	if (d.stderr) {
-		text += `\n\n### Stderr tail\n\n\`\`\`\n${d.stderr.slice(0, 1000)}\n\`\`\``;
+		text += `\n\n### Stderr tail\n\n\`\`\`\n${capTail(d.stderr, RESULT_CAPS.stderr)}\n\`\`\``;
 	}
 
 	if (d.status !== "success" && d.logs.length > 0) {
-		const tail = d.logs.slice(-10).join("\n").slice(-1000);
+		const tail = capTail(d.logs.slice(-10).join("\n"), RESULT_CAPS.diagnostics);
 		text += `\n\n### Diagnostics\n\n\`\`\`\n${tail}\n\`\`\``;
 	}
 
@@ -842,9 +850,8 @@ function resultFromSnapshot(
 	warnings?: string[],
 	agentName: string | null = null,
 ) {
-	const ev = a.getSnapshot().context.transport?.getEvidence();
-	const d = detailsFromSnapshot(a, ev?.assistantTextTail ?? "", ev?.stderrTail ?? "", agentName, ev?.logs ?? []);
-	if (rejected) d.rejected = rejected;
+	const snap = a.getSnapshot();
+	const d = toDetails(String(snap.value), snap.context, { agentName, rejected });
 	const text =
 		buildResultText(d) + (warnings && warnings.length > 0 ? `\n\n${warnings.join("\n")}` : "");
 	return {
@@ -984,14 +991,11 @@ export default function (pi: ExtensionAPI) {
 					modelSource?: ModelSource | null;
 				},
 			) => {
-				const d: RpcDelegateDetails = {
-					...blankDetails(task),
-					agentPrompt: extra?.agentPrompt ?? null,
-					agent: extra?.agentName ?? null,
-					summary: violation,
-					failureDetail: violation,
-					rejected: violation,
-				};
+				const d = toDetails(
+					"error",
+					{ ...initialContext(), task, agentPrompt: extra?.agentPrompt ?? null },
+					{ agentName: extra?.agentName ?? null, rejected: violation },
+				);
 				appendTelemetryRow(d, {
 					archetype: archetype ?? null,
 					artifactPolicy,
@@ -1156,7 +1160,7 @@ export default function (pi: ExtensionAPI) {
 						if (c.agentEndWillRetry > 0) bits.push("retrying");
 						onUpdate({
 							content: [{ type: "text", text: bits.join(" · ") }],
-							details: detailsFromSnapshot(a, "", "", resolved.agentName),
+							details: toDetails(String(a.getSnapshot().value), a.getSnapshot().context, { agentName: resolved.agentName }),
 						});
 					}, STATUS_UPDATE_MS)
 				: null;
@@ -1182,15 +1186,8 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (!settled) {
 				// honest state — the machine keeps driving in the background
-				const transport = a.getSnapshot().context.transport;
-				const ev = transport?.getEvidence();
-				const d = detailsFromSnapshot(
-					a,
-					ev?.assistantTextTail ?? "",
-					ev?.stderrTail ?? "",
-					resolved.agentName,
-					ev?.logs ?? [],
-				);
+				const snap = a.getSnapshot();
+				const d = toDetails(String(snap.value), snap.context, { agentName: resolved.agentName });
 				return {
 					content: [
 						{
@@ -1302,7 +1299,7 @@ export default function (pi: ExtensionAPI) {
 				if (d.assistantTextTail && d.assistantTextTail !== d.summary) {
 					container.addChild(new Spacer(1));
 					container.addChild(new Text(theme.fg("muted", "─── Final assistant text (tail) ───"), 0, 0));
-					container.addChild(new Markdown(d.assistantTextTail.slice(0, 2000), 0, 0, getMarkdownTheme()));
+					container.addChild(new Markdown(capText(d.assistantTextTail, RESULT_CAPS.assistant), 0, 0, getMarkdownTheme()));
 				}
 
 				if (d.artifacts.length > 0) {
@@ -1331,63 +1328,58 @@ export default function (pi: ExtensionAPI) {
 									0,
 								),
 							);
-							container.addChild(new Markdown(art.content, 0, 0, getMarkdownTheme()));
+							container.addChild(new Markdown(capText(art.content, RESULT_CAPS.artifact), 0, 0, getMarkdownTheme()));
 						}
 					}
 				}
 
-				const bits: string[] = [];
-				if (d.agent) bits.push(`agent: ${d.agent}`);
-				if (d.promptDisposition) bits.push(`disposition: ${d.promptDisposition}`);
-				if (d.stopReason) bits.push(`stopReason: ${d.stopReason}`);
-				if (d.stallHit) bits.push("stall-cancelled");
-				if (d.deadlineHit) bits.push("hard-cap");
-				if (d.childExit !== null) bits.push(`child exit: ${d.childExit}`);
-				if (d.childModelId) bits.push(`model: ${d.childModelId}`);
-				if (d.provider) bits.push(`provider: ${d.provider}`);
-				if (d.failureClass) bits.push(`failure: ${d.failureClass}`);
-				if (bits.length > 0) {
+				const facts = resultFacts(d);
+				const runFacts = facts.filter((f) => f.group === "run");
+				if (runFacts.length > 0) {
 					container.addChild(new Spacer(1));
 					container.addChild(
-						new Text(theme.fg("muted", `─── Run (${bits.join(" · ")}) ───`), 0, 0),
-					);
-				}
-				if (d.toolCalls > 0) {
-					container.addChild(
 						new Text(
-							theme.fg("dim", `${d.toolCalls} tool call(s) · last: ${d.lastToolNames.join(", ")}`),
+							theme.fg("muted", `─── Run (${runFacts.map((f) => `${f.label}: ${f.value}`).join(" · ")}) ───`),
 							0,
 							0,
 						),
 					);
 				}
-
-				const u = usageSummary(d);
-				if (d.usage || u.costUsd !== null) {
-					const cost = u.costUsd !== null ? ` · $${u.costUsd.toFixed(4)}` : "";
+				const activityFacts = facts.filter((f) => f.group === "activity");
+				if (activityFacts.length > 0) {
 					container.addChild(
 						new Text(
-							theme.fg("dim", `usage: ${u.tokens.toLocaleString()} tokens${cost}`),
+							theme.fg("dim", activityFacts.map((f) => `${f.label}: ${f.value}`).join(" · ")),
 							0,
 							0,
 						),
 					);
 				}
-				const durBits: string[] = [];
-				if (u.runMs !== null) durBits.push(`run: ${formatDuration(u.runMs)}`);
-				if (u.totalMs !== null) durBits.push(`total: ${formatDuration(u.totalMs)}`);
-				if (durBits.length > 0) {
-					container.addChild(new Text(theme.fg("dim", `duration: ${durBits.join(" · ")}`), 0, 0));
+				const usageFacts = facts.filter((f) => f.group === "usage");
+				if (usageFacts.length > 0) {
+					container.addChild(
+						new Text(
+							theme.fg("dim", `usage: ${usageFacts.map((f) => `${f.label}: ${f.value}`).join(" · ")}`),
+							0,
+							0,
+						),
+					);
 				}
 				if (d.stderr) {
 					container.addChild(new Spacer(1));
 					container.addChild(new Text(theme.fg("muted", "─── Stderr tail ───"), 0, 0));
-					container.addChild(new Text(theme.fg("error", d.stderr.slice(0, 500)), 0, 0));
+					container.addChild(new Text(theme.fg("error", capTail(d.stderr, RESULT_CAPS.stderr)), 0, 0));
 				}
 				if (d.status !== "success" && d.logs.length > 0) {
 					container.addChild(new Spacer(1));
 					container.addChild(new Text(theme.fg("muted", "─── Diagnostics ───"), 0, 0));
-					container.addChild(new Text(theme.fg("dim", d.logs.slice(-10).join("\n").slice(-500)), 0, 0));
+					container.addChild(
+						new Text(
+							theme.fg("dim", capTail(d.logs.slice(-10).join("\n"), RESULT_CAPS.diagnostics)),
+							0,
+							0,
+						),
+					);
 				}
 
 				return container;
