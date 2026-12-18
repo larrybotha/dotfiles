@@ -123,10 +123,14 @@ Stream events (message/tool) are observed live from the RPC pipe.
 `skills/model-routing/` ships inside this extension and is declared
 through the `resources_discover` event (`skillPaths`) — it loads wherever
 this extension loads: the parent (user extension dir, startup + reload)
-and any delegated child given this file via the `extensions` param. The
-extension imports the failure-class patterns directly from
-`skills/model-routing/scripts/classes.mjs` (relative import; single source
-for probe + delegation failure classes).
+and any delegated child given this file via the `extensions` param.
+
+Ownership split: the extension owns supervision, transport, artifacts, the
+telemetry *writer*, and failure-class typing; its hot path imports only
+`skills/model-routing/scripts/classes.mjs` (relative path) and never reads
+roster/verdicts/catalog/telemetry for routing. The bundled skill owns
+roster rankings, per-machine verdicts, probe/check/derive/route scripts,
+and the routing policy assets.
 
 ## Live-verified protocol facts
 
