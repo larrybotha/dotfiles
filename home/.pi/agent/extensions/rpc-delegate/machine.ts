@@ -58,6 +58,9 @@ export interface ArtifactEntry {
 	path: string;
 	content: string;
 	missing: boolean;
+	/** Rejected by the freshness guard: file existed but its mtime predates
+	 *  the delegation run start (pre-existing stale artifact). */
+	stale?: boolean;
 	/** Path exists but could not be read (EISDIR/EACCES/…) — counted like missing, never fake content. */
 	readError?: string;
 	truncated?: boolean;
@@ -231,7 +234,7 @@ export interface SpawnLaunch {
 }
 
 export type RpcEvent =
-	| ({ type: "BEGIN"; launch: SpawnLaunch } & RequestSpec)
+	| ({ type: "BEGIN"; launch: SpawnLaunch; startedAtMs?: number } & RequestSpec)
 	| { type: "KILL" }
 	| { type: "CHILD_DEAD"; code: number | null; signal: string | null }
 	| { type: "PROTOCOL_FATAL"; reason: string }
@@ -276,6 +279,7 @@ export interface PromptOutput {
 export interface CollectInput {
 	artifactPaths: string[];
 	workingDir: string;
+	startedAt: number | null;
 }
 export interface CollectOutput {
 	artifacts: ArtifactEntry[];
@@ -712,8 +716,8 @@ export const rpcMachine = setup({
 		})),
 		begin: assign(({ event }) => {
 			if (event.type !== "BEGIN") return {};
-			const { type: _type, launch: _launch, ...spec } = event;
-			return { ...spec, beginAt: Date.now() };
+			const { type: _type, launch: _launch, startedAtMs, ...spec } = event;
+			return { ...spec, beginAt: startedAtMs ?? Date.now() };
 		}),
 		recordSpawn: onOutput<SpawnOutput>((out) => ({ childPid: out.pid, transport: out.transport })),
 		recordSpawnError: assign(({ event }) => {
@@ -944,6 +948,7 @@ export const rpcMachine = setup({
 				input: ({ context }) => ({
 					artifactPaths: context.artifactPaths,
 					workingDir: context.workingDir,
+					startedAt: context.beginAt,
 				}),
 				onDone: { actions: "collect" },
 				onError: { actions: "collectFailed" },

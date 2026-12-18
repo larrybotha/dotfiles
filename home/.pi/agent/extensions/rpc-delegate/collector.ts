@@ -19,17 +19,31 @@ import type { ArtifactEntry } from "./machine.ts";
 
 const DEFAULT_MAX_BYTES = 50 * 1024;
 
+export interface CollectOptions {
+	/** Delegation run start (ms epoch): artifacts with mtime older than this
+	 *  are stale pre-existing files and rejected (timestamp-only guard). */
+	startedAt?: number | null;
+	maxBytes?: number;
+}
+
 export function collectArtifacts(
 	artifactPaths: string[],
 	workingDir: string,
-	maxBytes: number = Number(process.env.RPC_DELEGATE_MAX_ARTIFACT_SIZE ?? DEFAULT_MAX_BYTES),
+	opts: CollectOptions = {},
 ): ArtifactEntry[] {
+	const maxBytes = opts.maxBytes ?? Number(process.env.RPC_DELEGATE_MAX_ARTIFACT_SIZE ?? DEFAULT_MAX_BYTES);
+	const startedAt = opts.startedAt ?? null;
 	const artifacts: ArtifactEntry[] = [];
 	for (const p of artifactPaths) {
 		const fullPath = path.isAbsolute(p) ? p : path.join(workingDir, p);
 		try {
 			if (!fs.existsSync(fullPath)) {
 				artifacts.push({ path: p, content: "", missing: true });
+				continue;
+			}
+			const stat = fs.statSync(fullPath);
+			if (startedAt !== null && stat.mtimeMs < startedAt) {
+				artifacts.push({ path: p, content: "", missing: true, stale: true });
 				continue;
 			}
 			const raw = fs.readFileSync(fullPath, "utf-8");

@@ -592,7 +592,11 @@ export const wiredMachine = rpcMachine.provide({
 			runPromptService(input),
 		),
 		collectService: fromPromise<CollectOutput, CollectInput>(({ input }) =>
-			Promise.resolve({ artifacts: collectArtifacts(input.artifactPaths, input.workingDir) }),
+			Promise.resolve({
+				artifacts: collectArtifacts(input.artifactPaths, input.workingDir, {
+					startedAt: input.startedAt,
+				}),
+			}),
 		),
 		cancelService: fromPromise<CancelOutput, CancelInput>(({ input }) =>
 			runCancelService(input),
@@ -739,7 +743,7 @@ export function buildResultText(d: RpcDelegateDetails): string {
 		text += "\n\n### Artifacts\n";
 		for (const a of d.artifacts) {
 			if (a.missing) {
-				text += `\n- ✗ \`${a.path}\` (missing)`;
+				text += `\n- ✗ \`${a.path}\` (${a.stale ? "stale — older than delegation start" : "missing"})`;
 			} else if (a.readError) {
 				text += `\n- ✗ \`${a.path}\` (read error: ${a.readError})`;
 			} else {
@@ -1214,6 +1218,7 @@ export default function (pi: ExtensionAPI) {
 
 			a.send({
 				type: "BEGIN",
+				startedAtMs: startTime,
 				sessionId,
 				task,
 				agentPrompt: resolved.agentPrompt,
@@ -1455,7 +1460,11 @@ export default function (pi: ExtensionAPI) {
 					for (const art of d.artifacts) {
 						if (art.missing) {
 							container.addChild(
-								new Text(theme.fg("warning", `✗ ${art.path} (missing)`), 0, 0),
+								new Text(
+									theme.fg("warning", `✗ ${art.path} (${art.stale ? "stale" : "missing"})`),
+									0,
+									0,
+								),
 							);
 						} else if (art.readError) {
 							container.addChild(

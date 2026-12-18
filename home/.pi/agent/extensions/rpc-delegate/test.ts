@@ -25,6 +25,7 @@ import {
 	type AgentConfig,
 } from "./agents.ts";
 import { appendTelemetryRow, attemptFailed, buildResultText, codemodeConfig, newSessionId, resolveDelegation } from "./index.ts";
+import { collectArtifacts } from "./collector.ts";
 import {
 	buildSummary,
 	evaluateSuccess,
@@ -584,10 +585,12 @@ await ok("settled run → success; evidence parity across all service inputs", a
 	// prompt input: task from context
 	assert.equal(stub.promptInputs.length, 1);
 	assert.equal(stub.promptInputs[0]!.task, "Write results to out.txt");
-	// collect input: artifact paths + working dir
+	// collect input: artifact paths + working dir + run-start timestamp
 	assert.equal(stub.collectInputs.length, 1);
 	assert.deepEqual(stub.collectInputs[0]!.artifactPaths, ["out.txt"]);
 	assert.equal(stub.collectInputs[0]!.workingDir, "/tmp/work");
+	assert.equal(stub.collectInputs[0]!.startedAt, c.beginAt);
+	assert.notEqual(stub.collectInputs[0]!.startedAt, null);
 	// stop input: usage best-effort (no session export — protocol limitation)
 	assert.equal(stub.stopInputs.length, 1);
 	assert.equal(c.usage, null);
@@ -1510,6 +1513,46 @@ await ok("buildResultText: diagnostics ring surfaced on error, hidden on success
 		logs: ["should stay hidden"],
 	});
 	assert.equal(okText.includes("### Diagnostics"), false);
+});
+
+await ok("collector: freshness guard rejects stale, accepts rewritten, keeps missing", () => {
+	const dir = agentTmpDir();
+	const stale = path.join(dir, "stale.txt");
+	fs.writeFileSync(stale, "old");
+	const oldTime = new Date(Date.now() - 60_000);
+	fs.utimesSync(stale, oldTime, oldTime);
+
+	const start = Date.now();
+	const rewritten = path.join(dir, "rewritten.txt");
+	fs.writeFileSync(rewritten, "old");
+	fs.utimesSync(rewritten, oldTime, oldTime);
+	fs.writeFileSync(rewritten, "new");
+	const future = new Date(start + 5000);
+	fs.utimesSync(rewritten, future, future);
+
+	const res = collectArtifacts(["stale.txt", "rewritten.txt", "missing.txt"], dir, { startedAt: start });
+	assert.equal(res[0].missing, true);
+	assert.equal(res[0].stale, true);
+	assert.equal(res[0].content, "");
+	assert.equal(res[1].missing, false);
+	assert.equal(res[1].stale, undefined);
+	assert.equal(res[1].content, "new");
+	assert.equal(res[2].missing, true);
+	assert.equal(res[2].stale, undefined);
+
+	// guard disabled when no run start is supplied (legacy behavior)
+	const loose = collectArtifacts(["stale.txt"], dir);
+	assert.equal(loose[0].missing, false);
+	assert.equal(loose[0].content, "old");
+});
+
+await ok("buildResultText: stale artifact is labelled stale, not plain missing", () => {
+	const text = buildResultText({
+		...fakeDetails(),
+		status: "error",
+		artifacts: [{ path: "out.txt", content: "", missing: true, stale: true }],
+	});
+	assert.match(text, /out\.txt` \(stale — older than delegation start\)/);
 });
 
 await ok("attemptFailed: retries model failures/artifacts, not abort/timeout/spawn-enoent", () => {
