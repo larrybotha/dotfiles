@@ -4,7 +4,7 @@
  *
  * Controllable stubs: services record
  * their inputs (evidence parity), observe their AbortSignal, and decide
- * outcomes. The full matrix from the plan is covered deterministically:
+ * outcomes. The lifecycle matrix is covered deterministically:
  * spawn/handshake/prompt failures, handled/started/queued dispositions, fast
  * settled race, provider error after accepted prompt, auto-retry then settle,
  * CHILD_DEAD in every state, deadline ladder, KILL in every legal state,
@@ -502,7 +502,7 @@ await ok("evaluateSuccess + stopReasonFails: settled semantics (not settled ≠ 
 	assert.equal(evaluateSuccess({ ...errored, artifacts: [A_OK] }).ok, false); // default stopReason wins
 	// handled → never success
 	assert.match(evaluateSuccess({ ...base, promptDisposition: "handled" }).reason!, /input handler/);
-	// "length"/"deferred" are surfaced notes, not failures (plan: error/abort only)
+	// "length"/"deferred" are surfaced notes, not failures (error/abort only)
 	assert.equal(stopReasonFails("length"), false);
 	assert.equal(stopReasonFails("error"), true);
 	assert.equal(stopReasonFails("aborted"), true);

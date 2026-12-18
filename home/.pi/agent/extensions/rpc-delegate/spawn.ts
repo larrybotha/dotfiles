@@ -57,18 +57,9 @@ export function childArgs(input: {
 	extensions: string[] | null;
 	agentPrompt: string | null;
 }): string[] {
-	// Security stance: --no-extensions disables extension DISCOVERY — rpc-
-	// delegate does not auto-load in children, and project-local extension
-	// surprises stay off. It is not a recursion capability block: a child with
-	// bash can spawn a plain pi that rediscovers everything (unsupervised —
-	// invisible to the watchdog/telemetry). Recursion is bounded by the depth
-	// budget (RPC_DELEGATE_DEPTH/MAX_DEPTH env lineage — machine.ts
-	// depthViolation), not by extension loading. An explicit `extensions` param
-	// opts in to loading SPECIFIC extension files — pi loads explicit
-	// --extension paths even under --no-extensions, so discovery stays off
-	// while the listed files load; --no-session is the one-shot
-	// lifecycle; --name tags the child for debugging. Provider/model are
-	// pinned explicitly when given (never silently inherited env).
+	// Spawn flags: --no-extensions disables discovery while explicit
+	// --extension paths still load; --no-session is one-shot; --name tags
+	// the child for debugging; provider/model are pinned when supplied.
 	const args = ["--mode", "rpc", "--no-session", "--no-extensions", "--name", input.sessionId];
 	if (input.provider && input.model) {
 		args.push("--provider", input.provider, "--model", input.model);

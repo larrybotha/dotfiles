@@ -239,9 +239,8 @@ export default function (pi: ExtensionAPI) {
 			const workingDir = taskCwd ?? ctx.cwd;
 			const parentSessionId = ctx.sessionManager?.getSessionId() ?? null;
 
-			// Depth budget is monotone: the per-call request is clamped to the
-			// ancestor-granted ceiling (env lineage — survives -e paths, copies,
-			// symlinks, bash sub-spawns; a delegated child can never raise it).
+			// Depth budget is monotone: clamp the request to the
+			// ancestor-granted ceiling (README § Depth budget).
 			const effectiveMaxDepth = Math.min(
 				maxDepth ?? INHERITED_MAX_DEPTH ?? 1,
 				INHERITED_MAX_DEPTH ?? Number.POSITIVE_INFINITY,

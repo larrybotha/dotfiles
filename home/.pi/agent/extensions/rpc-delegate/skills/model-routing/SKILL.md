@@ -51,8 +51,9 @@ any `~/.pi/agent/models.json` edit (`--dry-run` verifies drift;
 4. **Apply routing policy** (`roster.policy`) to the eligible list.
    Preference never overrides step 2 or 3. `roster-order` uses `picks`
    then `alt`; `open-first` orders by the symmetric quality gate;
-   `fallback: frontier` retries once on an open-model failure. Ordering,
-   gate, and retry rules: `references/model-routing.md`
+   `fallback: frontier` is advisory: the extension never retries
+   automatically — re-delegate manually after previewing a new model.
+   Ordering and gate rules: `references/model-routing.md`
    §Open-weight preference policy.
 5. **First-time model — probe first** (its provider):
    `pi --no-session --provider <provider> --model <id> --print "ok"`
@@ -67,7 +68,7 @@ any `~/.pi/agent/models.json` edit (`--dry-run` verifies drift;
    children full set.
 9. **Telemetry:** pass `archetype` on every `rpc_delegate_task` call
    — the extension writer records it plus `source`, `artifactPolicy`,
-   and one row per return (settled, rejected, in-flight).
+   and one row per return (terminal or rejected).
    Verify the row landed — the writer is best-effort (silent failure
    possible) and the running session may predate an extension edit
    (restart pi to pick up extension code). Rankings are priors (n=1

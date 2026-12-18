@@ -355,9 +355,9 @@ export function initialContext(): RpcContext {
 	};
 }
 
-/** stopReason values that fail success semantics (plan: error/abort; pending
- *  is a protocol-weird final message). "length"/"deferred" surface as notes,
- *  not failures. */
+/** stopReason values that fail success semantics (error/abort; pending is a
+ *  protocol-weird final message). "length"/"deferred" surface as notes, not
+ *  failures. */
 const FAILING_STOP_REASONS = new Set(["error", "aborted", "pending"]);
 
 export function stopReasonFails(stopReason: string | null): boolean {
@@ -408,15 +408,10 @@ export function summaryForSnapshot(
 	);
 }
 
-/** Depth gate — the recursion bound. depth = how many delegation hops
- *  produced THIS process (0 = top-level pi, inherited via
- *  RPC_DELEGATE_DEPTH); maxDepth = the ceiling granted to this call's
- *  child tree (per-call maxDepth param, default 1, clamped to the
- *  ancestor-granted RPC_DELEGATE_MAX_DEPTH — never raisable by a child).
- *  Allowed iff depth < maxDepth; the budget passes down as
- *  min(request, inherited) — monotone. The gate rides process env, so it
- *  holds through every load route: -e paths, copies, symlinks, wrappers,
- *  and bash sub-spawns — lineage, not path identity. */
+/** Depth gate — the recursion bound. depth = hops that produced this process
+ *  (0 = top-level, inherited via RPC_DELEGATE_DEPTH); maxDepth = ceiling
+ *  granted to this call's child tree (clamped to inherited max, never
+ *  raisable). Allowed iff depth < maxDepth. Mechanics: env lineage. */
 export function depthViolation(depth: number, maxDepth: number): string | null {
 	if (!Number.isInteger(depth) || depth < 0) {
 		return `depth must be a non-negative integer (got ${depth})`;

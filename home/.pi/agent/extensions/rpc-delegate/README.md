@@ -4,8 +4,8 @@ Delegate a task to a supervised, ephemeral child pi over the raw JSONL RPC
 protocol — for hosts that can spawn `pi` directly.
 
 The parameter schema (defaults, pairing rules, per-param guidance) lives once
-in the `registerTool` typebox definitions in `index.ts` — the same
-descriptions callers see at tool-use time.
+in `toolParameters` (`schema.ts`) — the descriptions callers see at
+tool-use time.
 
 ### Child extensions
 
@@ -93,7 +93,7 @@ log path with `RPC_DELEGATE_TELEMETRY` (tests).
 
 Lifecycle (state flow), stall policy, cancellation/stop ladders, and
 duration evidence are documented at their code: the `machine.ts` and
-`transport.ts` headers and the wired services in `index.ts`.
+`transport.ts` headers and the wired services in `services.ts`.
 
 ## Honest success
 

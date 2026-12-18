@@ -14,9 +14,8 @@ const TELEMETRY_PATH =
 	fileURLToPath(new URL("./telemetry.jsonl", import.meta.url));
 
 /** Redact credential-shaped substrings before anything reaches the
- *  persistent telemetry log (F12 hardening: lastAssistantError/stderr are
- *  provider/child surfaces we do not control). Narrow, structural shapes
- *  only — prose about tokens survives. */
+ *  persistent telemetry log (lastAssistantError/stderr are external
+ *  surfaces). Narrow, structural shapes only — prose about tokens survives. */
 function redactSecrets(t: string): string {
 	return t
 		.replace(/authorization[^\n]{0,120}/gi, "authorization [redacted]")
@@ -28,8 +27,7 @@ function redactSecrets(t: string): string {
 /** Telemetry note: first non-blank surface (failureDetail → last
  *  assistant error → stderr tail), CR/LF-flattened, secrets redacted,
  *  ≤140 chars. An empty note on a failure row means every surface was
- *  blank (F12: 15 of 18 flagged rows were like that — the detail lived
- *  in lastAssistantError/stderr, now captured). */
+ *  blank. */
 function noteText(parts: (string | null)[]): string {
 	for (const p of parts) {
 		if (typeof p === "string" && p.trim()) {
@@ -80,10 +78,9 @@ export function appendTelemetryRow(
 			artifactOk:
 				d.artifacts.length > 0 ? d.artifacts.every(isCollected) : null,
 			artifactPolicy: meta.artifactPolicy,
-			// On failures the note must be self-describing — F12: 15 of 18
-			// flagged rows logged an empty note (provider errors leave
-			// failureDetail null; the text lives in lastAssistantError/stderr)
-			// and made the `other` bucket unclassifiable post-hoc.
+			// On failures the note must be self-describing (provider errors
+			// leave failureDetail null; the text lives in
+			// lastAssistantError/stderr).
 			note:
 				meta.kind === "rejected"
 					? `rejected: ${noteText([d.failureDetail])}`

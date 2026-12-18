@@ -21,7 +21,7 @@ export interface RpcDelegateDetails {
 	sessionId: string;
 	childSessionId: string | null;
 	childModelId: string | null;
-	/** Child provider as resolved (call-pinned or registry; v2 telemetry). */
+	/** Child provider as resolved (call-pinned or registry). */
 	provider: string | null;
 	childPid: number | null;
 	childExit: number | null;
@@ -53,7 +53,7 @@ export interface RpcDelegateDetails {
 	/** Stall detection fired (silent child) — distinct from the hard-cap deadline. */
 	stallHit: boolean;
 	failureDetail: string | null;
-	/** v2 fact-typing (never used for routing): thinking-map-400 /
+	/** Failure fact typing (never used for routing): thinking-map-400 /
 	 *  access-403 / endpoint-410 / free-tier-403 / param-400 /
 	 *  unavailable-400 / spawn-enoent / other. Null when no failure.
 	 *  spawn-enoent = harness spawn failure (node/pi binary missing) —
@@ -63,7 +63,7 @@ export interface RpcDelegateDetails {
 	rejected?: string;
 }
 
-/** v2 (C-lite) fact-typing: classify a terminal failure from every
+/** Classify a terminal failure from every
  *  textual surface we hold. Never used for routing. Patterns are
  *  single-sourced in ./skills/model-routing/scripts/classes.mjs. */
 function classifyFailure(d: {

@@ -212,8 +212,8 @@ Single source: `../SKILL.md` §Guardrails. Not mirrored here.
 
 ## Telemetry
 
-One JSONL row per `rpc_delegate_task` return (settled, param-rejected,
-or in-flight), auto-appended by the extension at:
+One JSONL row per `rpc_delegate_task` return (terminal or
+param-rejected), auto-appended by the extension at:
 `~/.pi/agent/extensions/rpc-delegate/telemetry.jsonl`
 
 ```json
@@ -264,8 +264,8 @@ the child's **actual** model id from `get_state` (`d.childModelId`), not
 the requested model — so a `default`-model child still records its real
 model, and `modelSource` separates routed picks from default rows
 already in the `byModel` / `byCell` buckets. `agent` is the resolved
-registry agent name, or `null`. Both keys are written on terminal,
-in-flight, and rejected rows; both are nullable. `--lint` domain-checks
+registry agent name, or `null`. Both keys are written on terminal and
+rejected rows; both are nullable. `--lint` domain-checks
 `modelSource`.
 
 Nulls mean unknown.

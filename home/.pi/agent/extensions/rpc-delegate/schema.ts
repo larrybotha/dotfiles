@@ -49,13 +49,13 @@ export function toolParameters(agentParamDescription: string) {
 		tools: Type.Optional(
 			Type.Array(Type.String(), {
 				description:
-					"Explicit tool allowlist for the child (default: child's default tools). A plain list replaces the child's selection; include 'codemode' to keep the codemode tool when the builtin extension is loaded",
+					"Explicit tool allowlist for the child (default: child's default tools). A plain list replaces the child's selection.",
 			}),
 		),
 		extensions: Type.Optional(
 			Type.Array(Type.String(), {
 				description:
-					"Extension file paths or builtin:<name> entries to load into the child (pi --extension). Explicit entries load even under the child's --no-extensions default, so auto-loading (including this extension) stays off — this is NOT a recursion block: a child with bash can spawn plain pi and rediscover everything. builtin:codemode loads codemode; the tool selection must also include codemode. CAUTION: a `tools` allowlist disables extension tools unless their names are included (e.g. web_search, web_fetch, codemode)",
+					"Extension file paths or builtin:<name> entries to load into the child (`pi --extension`); explicit entries load under --no-extensions. builtin:codemode needs `codemode` in tools. CAUTION: a `tools` allowlist disables extension tools unless named.",
 			}),
 		),
 		maxDepth: Type.Optional(
@@ -63,7 +63,7 @@ export function toolParameters(agentParamDescription: string) {
 				minimum: 1,
 				maximum: 4,
 				description:
-				"Max delegation tree depth (default 1 — the child cannot delegate further; 2 = the child may spawn delegated children, grandchildren may not). Monotone budget: clamped to the ancestor-granted ceiling and passed down — a delegated child can never raise it",
+				"Max delegation tree depth (default 1; clamped to the ancestor-granted ceiling — never raisable).",
 			}),
 		),
 		agentPrompt: Type.Optional(
