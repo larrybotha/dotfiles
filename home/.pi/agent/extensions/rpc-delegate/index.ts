@@ -46,7 +46,7 @@ import {
 	statusOf,
 } from "./machine.ts";
 import { DEFAULT_TIMEOUT, STALL_GAP_MS, STATUS_UPDATE_MS, TOOL_DESCRIPTION, toolParameters } from "./schema.ts";
-import { codemodeWarning, selfLoadWarnings, resolvePiBinary, WATCHDOG } from "./spawn.ts";
+import { agentPromptPath, codemodeWarning, selfLoadWarnings, resolvePiBinary, WATCHDOG } from "./spawn.ts";
 import { wiredMachine } from "./services.ts";
 import {
 	buildResultText,
