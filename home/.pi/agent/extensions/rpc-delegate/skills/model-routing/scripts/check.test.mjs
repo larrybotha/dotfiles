@@ -12,6 +12,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+	FAILURE_CLASSES,
+	FAILURE_PATTERNS,
+	PROBE_CLASSES,
+	matchFailureClass,
+} from './classes.mjs';
 
 const SCRIPT = fileURLToPath(new URL("./check.mjs", import.meta.url));
 
@@ -72,7 +78,29 @@ try {
 	const envOut = `${envRes.stdout}\n${envRes.stderr}`;
 	assert.equal(envRes.status, 0, `expected clean lint via env override, got ${envRes.status}\n${envOut}`);
 	assert.match(envOut, /telemetry rows: 2/);
-	console.log("✓ check.mjs: modelSource soft-key adoption + value domain + telemetry env override");
+
+	// Failure-class parity: one ordered pattern list drives both routes.
+	for (const entry of FAILURE_PATTERNS) {
+		assert.ok(FAILURE_CLASSES.includes(entry.cls), `pattern class ${entry.cls} must be in FAILURE_CLASSES`);
+	}
+	const samples = {
+		'access-403': 'Error: Model access is disabled',
+		'endpoint-410': '410: endpoint unavailable',
+		'free-tier-403': 'FreeTierError: free tier only',
+		'param-400': 'request does not support parameter reasoningEffort',
+		'unavailable-400': 'Model is unavailable',
+	};
+	assert.deepEqual([...PROBE_CLASSES].sort(), Object.keys(samples).sort());
+	for (const cls of PROBE_CLASSES) {
+		const sample = samples[cls];
+		assert.equal(matchFailureClass(sample, { probe: true }), cls, `probe route: ${cls}`);
+		assert.equal(matchFailureClass(sample), cls, `delegation route: ${cls}`);
+	}
+	assert.equal(matchFailureClass('Failed to spawn RPC child: spawn node ENOENT'), 'spawn-enoent');
+	assert.equal(matchFailureClass('Failed to spawn RPC child: spawn node ENOENT', { probe: true }), null);
+	assert.equal(matchFailureClass('400: thinking.type.disabled requires adaptive'), 'thinking-map-400');
+	assert.equal(matchFailureClass('400: thinking.type.disabled requires adaptive', { probe: true }), null);
+	console.log("✓ check.mjs: modelSource soft-key adoption + value domain + telemetry env override + class parity");
 } finally {
 	fs.rmSync(dir, { recursive: true, force: true });
 }

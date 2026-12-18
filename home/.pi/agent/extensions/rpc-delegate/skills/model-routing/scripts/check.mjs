@@ -27,8 +27,7 @@
 // Paths + probe command come from assets/paths.json (tracked; tilde
 // paths; {provider}/{id} placeholders in probeCommand). The
 // failure-class taxonomy is single-sourced in ./classes.mjs — shared
-// with the rpc-delegate extension (file: dependency
-// "model-routing-classes") — and --lint asserts pattern-set agreement.
+// with the rpc-delegate extension via relative import.
 //
 // Shared helpers + the managed-override policy (parseArgs,
 // flattenCatalog, firstParty, runPool, managedOverridesPolicy) are
@@ -48,8 +47,9 @@ import path from 'node:path';
 import { execSync, spawn } from 'node:child_process';
 import {
 	FAILURE_CLASSES,
-	PROBE_PATTERNS,
-	DELEGATION_PATTERNS,
+	FAILURE_PATTERNS,
+	PROBE_CLASSES,
+	matchFailureClass,
 } from './classes.mjs';
 import {
 	expandTilde,
@@ -79,12 +79,12 @@ const SPAWN_ERROR_ABORT_FRACTION = 0.25;
 const TELEMETRY_FAILURE_CLASSES = new Set(FAILURE_CLASSES);
 // Probe-classifiable classes + the probe-only outcomes + retired
 // (absent from the live /models listing — synthetic, never probed).
-const VERDICT_VALUES = new Set(['reachable', 'indeterminate', 'retired', ...Object.keys(PROBE_PATTERNS)]);
+const VERDICT_VALUES = new Set(['reachable', 'indeterminate', 'retired', ...PROBE_CLASSES]);
 // Hard classes: fresh probe truth always replaces any prior verdict.
 // 'reachable' likewise; 'retired' (absent from the live listing) is
 // hard truth too. 'indeterminate' (timeout/spawn-error/unmatched
 // exit) is transient — hysteresis: never overwrites a prior verdict.
-const HARD_VERDICTS = new Set(['reachable', 'retired', ...Object.keys(PROBE_PATTERNS)]);
+const HARD_VERDICTS = new Set(['reachable', 'retired', ...PROBE_CLASSES]);
 // Hard keys: every row must carry them. Nullable keys: required only
 // after their first appearance in the log — rows before adoption are
 // legacy (summarized, not defects); rows after are writer regressions.
@@ -117,11 +117,7 @@ const VALUE_FLAGS = new Set(['--catalog', '--models-config', '--telemetry', '--a
 function classifyVerdict(output, code, timedOut = false) {
 	if (timedOut) return 'indeterminate';
 	if (code === 0) return 'reachable';
-	const s = output.toLowerCase();
-	for (const [cls, subs] of Object.entries(PROBE_PATTERNS)) {
-		if (subs.some((sub) => s.includes(sub))) return cls;
-	}
-	return 'indeterminate';
+	return matchFailureClass(output, { probe: true }) ?? 'indeterminate';
 }
 
 // Live provider listing: GET <url> with the provider key (auth.json;
@@ -492,35 +488,6 @@ function lintRoster(roster, rosterSet, catalog, overrides, derived, problems, wa
 	}
 }
 
-// Class taxonomy self-test: enum coherence + probe↔delegation
-// pattern-set agreement per shared class.
-function lintClasses(problems) {
-	const classes = new Set(FAILURE_CLASSES);
-	const probeClasses = new Set(Object.keys(PROBE_PATTERNS));
-
-	for (const c of probeClasses) {
-		if (!classes.has(c)) problems.push(`classes: PROBE_PATTERNS key "${c}" not in FAILURE_CLASSES`);
-	}
-	for (const { cls } of DELEGATION_PATTERNS) {
-		if (!classes.has(cls)) problems.push(`classes: DELEGATION_PATTERNS class "${cls}" not in FAILURE_CLASSES`);
-	}
-
-	// Pattern-set agreement per shared class (lowercased alternations).
-	for (const c of probeClasses) {
-		const entry = DELEGATION_PATTERNS.find((e) => e.cls === c);
-		if (!entry) {
-			problems.push(`classes: probe class "${c}" has no DELEGATION_PATTERNS entry`);
-			continue;
-		}
-		const delegation = [...new Set(entry.pattern.source.split('|').map((a) => a.toLowerCase()))].sort().join('|');
-		const probe = [...new Set(PROBE_PATTERNS[c])].sort().join('|');
-		if (delegation !== probe) {
-			problems.push(`classes: pattern sets disagree for "${c}": probe=[${probe}] delegation=[${delegation}]`);
-		}
-	}
-	return { classCount: classes.size, probeCount: probeClasses.size, delegationCount: DELEGATION_PATTERNS.length };
-}
-
 async function lintAll(roster, rosterSet, paths, problems, warnings) {
 	// Derived record (thinking-levels.json): missing degrades to a
 	// warning (store+merge fallback in lintRoster); unparseable is a
@@ -674,12 +641,10 @@ async function lintAll(roster, rosterSet, paths, problems, warnings) {
 	for (const b of tel.badModelSource) problems.push(`telemetry: line ${b.line}: modelSource must be "pinned", "registry", or "default" (got ${JSON.stringify(b.value)})`);
 	const legacy = Object.entries(tel.legacy).map(([k, n]) => `${k}=${n}`).join(', ');
 
-	const cls = lintClasses(problems);
-
 	console.log(`# check.mjs lint`);
 	console.log(`telemetry rows: ${tel.rows.length}`);
 	if (legacy) console.log(`legacy rows (field pre-adoption, tolerated): ${legacy}`);
-	console.log(`class taxonomy: ${cls.classCount} classes; probe patterns ${cls.probeCount}; delegation patterns ${cls.delegationCount}; pattern-set agreement ok`);
+	console.log(`class taxonomy: ${FAILURE_CLASSES.length} classes; ${PROBE_CLASSES.length} probe classes; ${FAILURE_PATTERNS.length} patterns (single source)`);
 	if (warnings.length) {
 		console.log(`warnings: ${warnings.length}`);
 		for (const w of warnings) console.log(`  - ${w}`);

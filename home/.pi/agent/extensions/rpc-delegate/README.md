@@ -123,9 +123,9 @@ Stream events (message/tool) are observed live from the RPC pipe.
 through the `resources_discover` event (`skillPaths`) — it loads wherever
 this extension loads: the parent (user extension dir, startup + reload)
 and any delegated child given this file via the `extensions` param. The
-`model-routing-classes` dependency (`rpc-delegate/package.json`) points at
-`skills/model-routing/scripts/` — single source for the delegation
-failure-class patterns.
+extension imports the failure-class patterns directly from
+`skills/model-routing/scripts/classes.mjs` (relative import; single source
+for probe + delegation failure classes).
 
 ## Live-verified protocol facts
 

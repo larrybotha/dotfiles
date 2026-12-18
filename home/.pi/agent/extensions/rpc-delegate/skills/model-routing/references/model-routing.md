@@ -61,11 +61,10 @@ The policy (generated / retained / dropped / drift) is single-sourced
 in `shared.mjs` — derive.mjs writes it, `--status` reports the same
 computation, zero spawns.
 
-Failure-class taxonomy (class values, probe + delegation patterns) is
-single-sourced in `../scripts/classes.mjs` — imported by `check.mjs` and
-by the rpc-delegate extension (`model-routing-classes` file: dependency
-in the extensions `package.json`). `--lint` asserts pattern-set agreement
-per shared class. Shared script helpers
+Failure-class taxonomy (class values + one ordered probe/delegation
+pattern list) is single-sourced in `../scripts/classes.mjs` — imported by
+`check.mjs` and by the rpc-delegate extension via relative path. Shared
+script helpers
 (argument parsing, catalog flattening, first-party filter, probe pool,
 lenient JSONL reader, capability filter, routing policy/gate/ordering,
 fallback pick) are single-sourced in `../scripts/shared.mjs` — used by
@@ -136,8 +135,8 @@ Eight classes. Detection mechanism per class:
    (`assets/thinking-levels.json`, live RPC `get_state` truth) over the
    `models-store.json` + `models.json` `modelOverrides` estimate
    (key presence only; the value may be `null` or `"none"`), and by
-   delegation telemetry through `DELEGATION_PATTERNS`. Probe output
-   cannot classify it (`classifyVerdict` has no pattern).
+   delegation telemetry through `FAILURE_PATTERNS`. Probe output
+   cannot classify it (the pattern is marked `probe: false`).
 
 **Probe-classifiable (`scripts/check.mjs` `classifyVerdict` matches
 probe output; probe recipe in `../SKILL.md` catches these directly):**

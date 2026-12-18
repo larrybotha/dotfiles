@@ -38,7 +38,7 @@ import {
 import { Container, Markdown, Text, Spacer } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { createActor, fromPromise, waitFor, type Actor } from "xstate";
-import { DELEGATION_PATTERNS } from "model-routing-classes";
+import { matchFailureClass } from "./skills/model-routing/scripts/classes.mjs";
 import {
 	formatAgentList,
 	loadAgentsFromDir,
@@ -217,8 +217,7 @@ function resolvePiBinary(): { command: string; args: string[] } {
 
 /** v2 (C-lite) fact-typing: classify a terminal failure from every
  *  textual surface we hold. Never used for routing. Patterns are
- *  single-sourced in model-routing-classes (./skills/model-routing/
- *  scripts/classes.mjs) — keep this a thin iterator. */
+ *  single-sourced in ./skills/model-routing/scripts/classes.mjs. */
 function classifyFailure(d: {
 	status: DelegateStatus;
 	failureDetail: string | null;
@@ -227,10 +226,7 @@ function classifyFailure(d: {
 }): string | null {
 	if (!/^(error|timeout|aborted)$/.test(d.status)) return null;
 	const hay = `${d.failureDetail ?? ""}\n${d.stderr}\n${d.lastAssistantError ?? ""}`;
-	for (const { cls, pattern } of DELEGATION_PATTERNS) {
-		if (pattern.test(hay)) return cls;
-	}
-	return "other";
+	return matchFailureClass(hay) ?? "other";
 }
 
 // ---------------------------------------------------------------------------
