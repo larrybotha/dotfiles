@@ -40,13 +40,6 @@ import { Type } from "typebox";
 import { createActor, fromPromise, waitFor, type Actor } from "xstate";
 import { DELEGATION_PATTERNS } from "model-routing-classes";
 import {
-	expandTilde,
-	flattenCatalog,
-	pickFallback,
-	readJsonlSync,
-	VISION_ARCHETYPE,
-} from "./skills/model-routing/scripts/shared.mjs";
-import {
 	formatAgentList,
 	loadAgentsFromDir,
 	MAX_AGENT_BODY_BYTES,
@@ -174,8 +167,6 @@ interface RpcDelegateDetails {
 	agentEndWillRetry: number;
 	uiRequests: number;
 	usage: SessionStatsData | null;
-	/** Sum of all attempt costs when fallback ran; null when no cost evidence. */
-	totalCostUsd?: number | null;
 	/** Agent-run duration (prompt accepted → outcome decided) — pairs with
 	 *  cost; null before run start / until the outcome is decided. */
 	runDurationMs: number | null;
@@ -192,8 +183,6 @@ interface RpcDelegateDetails {
 	 *  never a model failure; the skill excludes it from re-rank stats. */
 	failureClass: string | null;
 	protoFatal: string | null;
-	/** Model id this attempt fell back from (open-first escalation), or null. */
-	fallbackFrom?: string | null;
 	rejected?: string;
 }
 
@@ -638,7 +627,6 @@ function blankDetails(task: string): RpcDelegateDetails {
 		agentEndWillRetry: 0,
 		uiRequests: 0,
 		usage: null,
-		totalCostUsd: null,
 		runDurationMs: null,
 		totalDurationMs: null,
 		deadlineHit: false,
@@ -646,7 +634,6 @@ function blankDetails(task: string): RpcDelegateDetails {
 		failureDetail: null,
 		protoFatal: null,
 		failureClass: null,
-		fallbackFrom: null,
 	};
 }
 
@@ -687,7 +674,6 @@ function detailsFromSnapshot(
 		agentEndWillRetry: c.agentEndWillRetry,
 		uiRequests: c.uiRequests,
 		usage: c.usage,
-		totalCostUsd: null,
 		runDurationMs: runDurationMs(c),
 		totalDurationMs: totalDurationMs(c),
 		deadlineHit: c.deadlineHit,
@@ -695,7 +681,6 @@ function detailsFromSnapshot(
 		failureDetail: c.failureDetail,
 		protoFatal: c.protoFatal,
 		failureClass: null, // set below from the full failure surfaces
-		fallbackFrom: null,
 	};
 	d.failureClass = classifyFailure(d);
 	return d;
@@ -711,7 +696,7 @@ function usageSummary(d: RpcDelegateDetails): {
 } {
 	return {
 		tokens: d.usage?.tokens?.totalTokens ?? d.usage?.tokens?.total ?? 0,
-		costUsd: d.totalCostUsd ?? (typeof d.usage?.cost === "number" ? d.usage.cost : null),
+		costUsd: typeof d.usage?.cost === "number" ? d.usage.cost : null,
 		runMs: d.runDurationMs,
 		totalMs: d.totalDurationMs,
 	};
@@ -731,9 +716,6 @@ export function buildResultText(d: RpcDelegateDetails): string {
 	}
 	if (d.failureClass) {
 		text += `\nFailure class: ${d.failureClass}`;
-	}
-	if (d.fallbackFrom) {
-		text += `\nFallback from: ${d.fallbackFrom} (previous attempt failed)`;
 	}
 	if (d.status === "error" && d.childExit !== null && d.childExit !== 0) {
 		text += `\nChild exit code: ${d.childExit}`;
@@ -798,47 +780,10 @@ const TELEMETRY_PATH =
  *  Module-relative path: survives the symlinked agent-dir layout. */
 const MODEL_ROUTING_SKILL_DIR = fileURLToPath(new URL("./skills/model-routing", import.meta.url));
 
-/** Fallback candidate for open-first escalation. Reads the skill's tracked
- *  roster + per-machine verdicts/telemetry, never writes. Returns null unless
- *  the failed model is open-weight and the policy allows frontier fallback. */
-interface FallbackCandidate {
-	provider: string;
-	model: string;
-}
-
-function readJsonSync(file: string): any | null {
-	try {
-		return JSON.parse(fs.readFileSync(file, "utf8"));
-	} catch {
-		return null;
-	}
-}
-
-function nextFallbackCandidate(input: {
-	archetype: string | null;
-	currentModel: string | null;
-	attempted: Set<string>;
-}): FallbackCandidate | null {
-	if (!input.archetype || !input.currentModel) return null;
-	const roster = readJsonSync(path.join(MODEL_ROUTING_SKILL_DIR, "assets/roster.json"));
-	const verdicts = readJsonSync(path.join(MODEL_ROUTING_SKILL_DIR, "assets/verdicts.json"));
-	const pathsCfg = readJsonSync(path.join(MODEL_ROUTING_SKILL_DIR, "assets/paths.json"));
-	if (!roster || !verdicts || !pathsCfg) return null;
-	const catalogRaw = readJsonSync(expandTilde(pathsCfg.catalog));
-	if (!catalogRaw) return null;
-	const { map: catalog } = flattenCatalog(catalogRaw);
-	const telemetryPath = process.env.RPC_DELEGATE_TELEMETRY ?? (pathsCfg.telemetry ? expandTilde(pathsCfg.telemetry) : null);
-	return pickFallback({
-		roster,
-		verdicts,
-		catalog,
-		telemetryRows: telemetryPath ? readJsonlSync(telemetryPath) : [],
-		archetype: input.archetype,
-		currentModel: input.currentModel,
-		attempted: input.attempted,
-		needsImage: input.archetype === VISION_ARCHETYPE,
-	});
-}
+/** Static guidance on a failed attempt (no automatic re-delegation: the
+ *  caller re-delegates explicitly after choosing a model via the skill). */
+export const RE_DELEGATE_GUIDANCE =
+	"No automatic fallback was attempted. To re-delegate with an eligible model, see route.mjs --archetype \"<archetype>\" in the model-routing skill.";
 
 export function attemptFailed(d: RpcDelegateDetails): boolean {
 	if (d.status === "aborted" || d.status === "timeout") return false;
@@ -926,17 +871,12 @@ export function appendTelemetryRow(
 			// flagged rows logged an empty note (provider errors leave
 			// failureDetail null; the text lives in lastAssistantError/stderr)
 			// and made the `other` bucket unclassifiable post-hoc.
-			note: (() => {
-				const base =
-					meta.kind === "rejected"
-						? `rejected: ${noteText([d.failureDetail])}`
-						: meta.kind === "inFlight"
-							? `tool return in flight (status ${d.status}) — no terminal row`
-							: noteText([d.failureDetail, d.lastAssistantError, d.stderr]);
-				const fallback = meta.kind == null && d.fallbackFrom ? `fallbackFrom=${d.fallbackFrom}` : "";
-				if (!fallback) return base;
-				return `${fallback}${base ? ` ${base}` : ""}`.slice(0, 140);
-			})(),
+			note:
+				meta.kind === "rejected"
+					? `rejected: ${noteText([d.failureDetail])}`
+					: meta.kind === "inFlight"
+						? `tool return in flight (status ${d.status}) — no terminal row`
+						: noteText([d.failureDetail, d.lastAssistantError, d.stderr]),
 		};
 		fs.appendFileSync(path, `${JSON.stringify(row)}\n`, "utf8");
 	} catch {
@@ -1183,7 +1123,6 @@ export default function (pi: ExtensionAPI) {
 				provider: string | null;
 				model: string | null;
 				modelSource: ModelSource;
-				fallbackFrom: string | null;
 			}): Promise<{
 				content: { type: "text"; text: string }[];
 				details: RpcDelegateDetails;
@@ -1304,7 +1243,6 @@ export default function (pi: ExtensionAPI) {
 					resolved.agentName,
 					ev?.logs ?? [],
 				);
-				d.fallbackFrom = attempt.fallbackFrom;
 				appendTelemetryRow(d, {
 					archetype: archetype ?? null,
 					artifactPolicy,
@@ -1347,7 +1285,6 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			const result = resultFromSnapshot(a, undefined, selfWarnings, resolved.agentName);
-			result.details.fallbackFrom = attempt.fallbackFrom;
 			appendTelemetryRow(result.details, {
 				archetype: archetype ?? null,
 				artifactPolicy,
@@ -1360,38 +1297,15 @@ export default function (pi: ExtensionAPI) {
 			return result;
 			};
 
-			const attemptedModels = new Set<string>();
-			let attempt = {
+			const result = await runAttempt({
 				provider: resolved.provider,
 				model: resolved.model,
 				modelSource: resolved.modelSource,
-				fallbackFrom: null as string | null,
-			};
-			let totalCostUsd: number | null = null;
-			const accrue = (r: Awaited<ReturnType<typeof runAttempt>>) => {
-				const cost = r.details.usage?.cost;
-				if (typeof cost === "number") totalCostUsd = (totalCostUsd ?? 0) + cost;
-			};
-			let result = await runAttempt(attempt);
-			accrue(result);
-			attemptedModels.add(attempt.model ?? "");
-			attemptedModels.add(result.details.childModelId ?? "");
+			});
 			if (attemptFailed(result.details)) {
-				const currentModel = result.details.childModelId ?? attempt.model;
-				const next = nextFallbackCandidate({ archetype: archetype ?? null, currentModel, attempted: attemptedModels });
-				if (next) {
-					attempt = {
-						provider: next.provider,
-						model: next.model,
-						modelSource: "pinned",
-						fallbackFrom: currentModel ?? "unknown",
-					};
-					attemptedModels.add(next.model);
-					result = await runAttempt(attempt);
-					accrue(result);
-				}
+				const text = result.content[0]?.text ?? "";
+				result.content[0].text = `${text}\n\n${RE_DELEGATE_GUIDANCE}`;
 			}
-			result.details.totalCostUsd = totalCostUsd;
 			return result;
 		},
 

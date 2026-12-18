@@ -24,7 +24,7 @@ import {
 	MAX_AGENT_BODY_BYTES,
 	type AgentConfig,
 } from "./agents.ts";
-import { appendTelemetryRow, attemptFailed, buildResultText, codemodeConfig, newSessionId, resolveDelegation } from "./index.ts";
+import { appendTelemetryRow, attemptFailed, buildResultText, codemodeConfig, newSessionId, RE_DELEGATE_GUIDANCE, resolveDelegation } from "./index.ts";
 import { collectArtifacts } from "./collector.ts";
 import {
 	buildSummary,
@@ -749,6 +749,23 @@ await ok("prompt rejected → cancelling ladder → collect → error", async ()
 	assert.equal(stub.collectInputs.length, 1); // policy: cancel path collects
 });
 
+await ok("failed attempt settles once — no automatic re-run (single spawn)", async () => {
+	const stub = makeStubs({
+		prompt: async () => {
+			throw new Error("Model access is disabled for this account");
+		},
+	});
+	const a = makeActor(stub);
+	begin(a);
+	await waitFor(a, (s) => isFinal(s), { timeout: 3000 });
+	assert.equal(a.getSnapshot().value, "error");
+	assert.equal(stub.spawnInputs.length, 1);
+	assert.equal(stub.promptInputs.length, 1);
+	assert.equal(stub.cancelInputs.length, 1);
+	assert.equal(stub.stopInputs.length, 1);
+	assert.match(a.getSnapshot().context.failureDetail!, /Prompt rejected or timed out: Model access is disabled/);
+});
+
 await ok("handshake fail → cancelling → collect → error (readable failureDetail)", async () => {
 	const stub = makeStubs({
 		handshake: async () => {
@@ -1445,7 +1462,7 @@ function fakeDetails(): Parameters<typeof appendTelemetryRow>[0] {
 	};
 }
 
-await ok("appendTelemetryRow: modelSource/agent + fallbackFrom note", () => {
+await ok("appendTelemetryRow: modelSource/agent + bounded note (no fallback fields)", () => {
 	const dir = agentTmpDir();
 	const log = path.join(dir, "telemetry.jsonl");
 	const meta = {
@@ -1467,12 +1484,7 @@ await ok("appendTelemetryRow: modelSource/agent + fallbackFrom note", () => {
 		log,
 	);
 	appendTelemetryRow(
-		{ ...fakeDetails(), fallbackFrom: "gpt-5.5-pro" },
-		{ ...meta, modelSource: "pinned", agent: null },
-		log,
-	);
-	appendTelemetryRow(
-		{ ...fakeDetails(), failureDetail: "x".repeat(200), fallbackFrom: "glm-5.3" },
+		{ ...fakeDetails(), status: "error", failureDetail: "x".repeat(200) },
 		{ ...meta, modelSource: "pinned", agent: null },
 		log,
 	);
@@ -1481,10 +1493,10 @@ await ok("appendTelemetryRow: modelSource/agent + fallbackFrom note", () => {
 		.trim()
 		.split("\n")
 		.map((l) => JSON.parse(l));
-	assert.equal(rows.length, 5);
-	assert.match(rows[3].note, /fallbackFrom=gpt-5\.5-pro/);
-	assert.ok(rows[4].note.startsWith("fallbackFrom=glm-5.3"));
-	assert.ok(rows[4].note.length <= 140);
+	assert.equal(rows.length, 4);
+	assert.ok(rows[3].note.length <= 140);
+	assert.equal("fallbackFrom" in rows[3], false);
+	assert.equal("totalCostUsd" in rows[3], false);
 	assert.equal(rows[0].modelSource, "registry");
 	assert.equal(rows[0].agent, "scout");
 	assert.equal(rows[1].modelSource, null);
@@ -1555,13 +1567,15 @@ await ok("buildResultText: stale artifact is labelled stale, not plain missing",
 	assert.match(text, /out\.txt` \(stale — older than delegation start\)/);
 });
 
-await ok("attemptFailed: retries model failures/artifacts, not abort/timeout/spawn-enoent", () => {
+await ok("attemptFailed: static re-delegate guidance only (no automatic re-run)", () => {
 	assert.equal(attemptFailed({ ...fakeDetails(), status: "error", failureClass: "other" }), true);
 	assert.equal(attemptFailed({ ...fakeDetails(), status: "success", artifacts: [{ path: "x", content: "", missing: true }] }), true);
 	assert.equal(attemptFailed({ ...fakeDetails(), status: "success", artifacts: [{ path: "x", content: "ok", missing: false }] }), false);
 	assert.equal(attemptFailed({ ...fakeDetails(), status: "error", failureClass: "spawn-enoent" }), false);
 	assert.equal(attemptFailed({ ...fakeDetails(), status: "timeout" }), false);
 	assert.equal(attemptFailed({ ...fakeDetails(), status: "aborted" }), false);
+	assert.match(RE_DELEGATE_GUIDANCE, /No automatic fallback/);
+	assert.match(RE_DELEGATE_GUIDANCE, /route\.mjs --archetype/);
 });
 
 for (const d of tmpRoots) {

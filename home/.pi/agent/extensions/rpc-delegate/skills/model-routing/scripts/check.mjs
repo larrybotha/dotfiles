@@ -89,6 +89,8 @@ const HARD_VERDICTS = new Set(['reachable', 'retired', ...Object.keys(PROBE_PATT
 // after their first appearance in the log — rows before adoption are
 // legacy (summarized, not defects); rows after are writer regressions.
 const TELEMETRY_HARD_KEYS = ['ts', 'provider', 'model', 'stopReason', 'artifactOk'];
+// Removed writer fields (fallbackFrom, totalCostUsd) remain optional legacy
+// data: unknown keys are ignored, never required.
 const TELEMETRY_SOFT_KEYS = [
 	'archetype', 'stallHit', 'failureClass', 'tokensIn', 'tokensOut',
 	'costUsd', 'runSecs', 'note', 'source', 'artifactPolicy',

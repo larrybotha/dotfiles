@@ -75,13 +75,10 @@ top-level call to grant one more level.
 One JSONL row per return in `telemetry.jsonl` — settled, param-rejected, or
 in-flight. Schema and field semantics:
 `skills/model-routing/references/model-routing.md`.
-When `roster.policy.fallback` is `frontier` and a pinned open-weight model
-errors or breaks its artifact contract, the extension retries once with the
-next eligible roster candidate and appends `fallbackFrom=<id>` to the retry
-row's `note` (not on abort, timeout, or `spawn-enoent`). The displayed
-delegation cost is the sum of attempt costs when fallback ran; telemetry
-keeps one per-attempt cost row.
-Override the log path with `RPC_DELEGATE_TELEMETRY` (tests).
+A failed attempt is never retried automatically. The result appends static
+re-delegate guidance (`see route.mjs --archetype` in the model-routing
+skill); choose an eligible model and re-delegate explicitly. Override the
+log path with `RPC_DELEGATE_TELEMETRY` (tests).
 
 ## Architecture
 

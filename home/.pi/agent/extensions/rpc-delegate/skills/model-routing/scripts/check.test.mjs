@@ -60,14 +60,18 @@ try {
 
 	// RPC_DELEGATE_TELEMETRY env override is honored (shared with writer).
 	const envLog = path.join(dir, "env-telemetry.jsonl");
-	fs.writeFileSync(envLog, `${JSON.stringify(baseRow())}\n`, "utf8");
+	const envRows = [
+		baseRow(),
+		{ ...baseRow(), fallbackFrom: "old-model", totalCostUsd: 0.1 }, // removed writer fields stay optional
+	];
+	fs.writeFileSync(envLog, `${envRows.map((r) => JSON.stringify(r)).join("\n")}\n`, "utf8");
 	const envRes = spawnSync(process.execPath, [SCRIPT, "--lint"], {
 		encoding: "utf8",
 		env: { ...process.env, RPC_DELEGATE_TELEMETRY: envLog },
 	});
 	const envOut = `${envRes.stdout}\n${envRes.stderr}`;
 	assert.equal(envRes.status, 0, `expected clean lint via env override, got ${envRes.status}\n${envOut}`);
-	assert.match(envOut, /telemetry rows: 1/);
+	assert.match(envOut, /telemetry rows: 2/);
 	console.log("✓ check.mjs: modelSource soft-key adoption + value domain + telemetry env override");
 } finally {
 	fs.rmSync(dir, { recursive: true, force: true });

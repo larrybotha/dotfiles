@@ -61,17 +61,15 @@ The policy (generated / retained / dropped / drift) is single-sourced
 in `shared.mjs` — derive.mjs writes it, `--status` reports the same
 computation, zero spawns.
 
-Failure-class taxonomy (class values, probe + delegation patterns,
-per-class samples) is single-sourced in `../scripts/classes.mjs` —
-imported by `check.mjs` and by the rpc-delegate extension
-(`model-routing-classes` file: dependency in the extensions
-`package.json`). `--lint` asserts pattern-set agreement per shared
-class. Shared script helpers
+Failure-class taxonomy (class values, probe + delegation patterns) is
+single-sourced in `../scripts/classes.mjs` — imported by `check.mjs` and
+by the rpc-delegate extension (`model-routing-classes` file: dependency
+in the extensions `package.json`). `--lint` asserts pattern-set agreement
+per shared class. Shared script helpers
 (argument parsing, catalog flattening, first-party filter, probe pool,
 lenient JSONL reader, capability filter, routing policy/gate/ordering,
 fallback pick) are single-sourced in `../scripts/shared.mjs` — used by
-`check.mjs`, `derive.mjs`, `route.mjs`, and the rpc-delegate extension;
-they must never drift apart.
+`check.mjs`, `derive.mjs`, and `route.mjs`; they must never drift apart.
 
 ## Open-weight preference policy
 
@@ -110,12 +108,11 @@ Roster top-level keys (tracked prior):
   excluded for reachability alone. Only rows newer than
   `gateWindowDays` count, so breaks age out; re-rank flags remain
   all-time review evidence.
-- `fallback: "frontier"` is enforced by the rpc-delegate extension: one
-  retry when the chosen open model errors or breaks the artifact policy
-  (not abort, timeout, or `spawn-enoent`). It selects the next eligible
-  candidate from the same order, pins it, and records
-  `fallbackFrom=<open-id>` in the telemetry `note` of the retry row.
-  `"none"` disables the retry.
+- `fallback: "frontier"` is advisory policy metadata: the rpc-delegate
+  extension does not re-run failed attempts automatically. It returns
+  static re-delegate guidance (`see route.mjs --archetype`); choose the
+  next eligible candidate from the ordered list and re-delegate
+  explicitly. `"none"` records that no frontier fallback is intended.
 
 Mechanics stay strict: hard filters (step 2) and `reachable` verdict
 (step 3) run before policy ordering. Preference never overrides them.
@@ -260,9 +257,8 @@ carry null usage counters. Terminal rows carry the failure detail in `note`
 when any exists (machine `failureDetail` → last assistant error →
 stderr tail, ≤140 chars, credential-shaped substrings redacted —
 authorization/bearer/api-key/sk-token shapes) — an empty note on a
-failure row means every surface was blank. Open-first escalation appends
-`fallbackFrom=<model-id>` to the retry row's note (one retry, enforced by
-the extension). `stopReason` domain:
+failure row means every surface was blank. Old `fallbackFrom` /
+`totalCostUsd` fields are optional legacy data. `stopReason` domain:
 `stop | success | error | aborted | pending | length | deferred | toolUse` —
 novel values warn, malformed values fail lint. Rejected and in-flight
 rows carry `note` prefixes (`rejected:` / `tool return in flight`)
