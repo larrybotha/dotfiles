@@ -28,8 +28,7 @@
 // paths; {provider}/{id} placeholders in probeCommand). The
 // failure-class taxonomy is single-sourced in ./classes.mjs — shared
 // with the rpc-delegate extension (file: dependency
-// "model-routing-classes") — and --lint asserts pattern-set agreement
-// and classifies one sample per class.
+// "model-routing-classes") — and --lint asserts pattern-set agreement.
 //
 // Shared helpers + the managed-override policy (parseArgs,
 // flattenCatalog, firstParty, runPool, managedOverridesPolicy) are
@@ -49,11 +48,8 @@ import path from 'node:path';
 import { execSync, spawn } from 'node:child_process';
 import {
 	FAILURE_CLASSES,
-	CLASS_DETECTION,
 	PROBE_PATTERNS,
 	DELEGATION_PATTERNS,
-	PROBE_SAMPLES,
-	DELEGATION_SAMPLES,
 } from './classes.mjs';
 import {
 	expandTilde,
@@ -124,15 +120,6 @@ function classifyVerdict(output, code, timedOut = false) {
 		if (subs.some((sub) => s.includes(sub))) return cls;
 	}
 	return 'indeterminate';
-}
-
-// Pure mirror of the extension's classifyFailure (same imported
-// patterns; used by --lint to self-test the samples).
-function classifyDelegation(hay) {
-	for (const { cls, pattern } of DELEGATION_PATTERNS) {
-		if (pattern.test(hay)) return cls;
-	}
-	return 'other';
 }
 
 // Live provider listing: GET <url> with the provider key (auth.json;
@@ -503,25 +490,14 @@ function lintRoster(roster, rosterSet, catalog, overrides, derived, problems, wa
 	}
 }
 
-// Class taxonomy self-test: enum/detection coherence, probe↔delegation
-// pattern-set agreement per shared class, one sample per class that
-// classifies to itself under both classifiers.
+// Class taxonomy self-test: enum coherence + probe↔delegation
+// pattern-set agreement per shared class.
 function lintClasses(problems) {
 	const classes = new Set(FAILURE_CLASSES);
 	const probeClasses = new Set(Object.keys(PROBE_PATTERNS));
 
-	for (const c of Object.keys(CLASS_DETECTION)) {
-		if (!classes.has(c)) problems.push(`classes: CLASS_DETECTION key "${c}" not in FAILURE_CLASSES`);
-	}
 	for (const c of probeClasses) {
 		if (!classes.has(c)) problems.push(`classes: PROBE_PATTERNS key "${c}" not in FAILURE_CLASSES`);
-		const wantsProbe = (CLASS_DETECTION[c] || '').includes('probe');
-		if (!wantsProbe) problems.push(`classes: "${c}" has PROBE_PATTERNS but CLASS_DETECTION lacks probe`);
-	}
-	for (const c of Object.keys(CLASS_DETECTION)) {
-		if (CLASS_DETECTION[c].includes('probe') && !probeClasses.has(c)) {
-			problems.push(`classes: "${c}" detection says probe but has no PROBE_PATTERNS entry`);
-		}
 	}
 	for (const { cls } of DELEGATION_PATTERNS) {
 		if (!classes.has(cls)) problems.push(`classes: DELEGATION_PATTERNS class "${cls}" not in FAILURE_CLASSES`);
@@ -538,38 +514,6 @@ function lintClasses(problems) {
 		const probe = [...new Set(PROBE_PATTERNS[c])].sort().join('|');
 		if (delegation !== probe) {
 			problems.push(`classes: pattern sets disagree for "${c}": probe=[${probe}] delegation=[${delegation}]`);
-		}
-	}
-
-	// Samples classify to their class.
-	for (const [c, samples] of Object.entries(PROBE_SAMPLES)) {
-		if (!probeClasses.has(c)) {
-			problems.push(`classes: PROBE_SAMPLES key "${c}" is not a probe class`);
-			continue;
-		}
-		for (const s of samples) {
-			const got = classifyVerdict(s, 1, false);
-			if (got !== c) problems.push(`classes: probe sample for "${c}" classifies as "${got}": ${JSON.stringify(s)}`);
-		}
-	}
-	for (const [c, samples] of Object.entries(DELEGATION_SAMPLES)) {
-		if (!classes.has(c)) {
-			problems.push(`classes: DELEGATION_SAMPLES key "${c}" not in FAILURE_CLASSES`);
-			continue;
-		}
-		for (const s of samples) {
-			const got = classifyDelegation(s);
-			if (got !== c) problems.push(`classes: delegation sample for "${c}" classifies as "${got}": ${JSON.stringify(s)}`);
-		}
-	}
-
-	// Coverage: every class has samples on the routes it declares.
-	for (const c of probeClasses) {
-		if (!PROBE_SAMPLES[c]?.length) problems.push(`classes: probe class "${c}" has no PROBE_SAMPLES`);
-	}
-	for (const c of classes) {
-		if (c !== 'other' && CLASS_DETECTION[c]?.includes('delegation') && !DELEGATION_SAMPLES[c]?.length) {
-			problems.push(`classes: delegation class "${c}" has no DELEGATION_SAMPLES`);
 		}
 	}
 	return { classCount: classes.size, probeCount: probeClasses.size, delegationCount: DELEGATION_PATTERNS.length };
@@ -733,7 +677,7 @@ async function lintAll(roster, rosterSet, paths, problems, warnings) {
 	console.log(`# check.mjs lint`);
 	console.log(`telemetry rows: ${tel.rows.length}`);
 	if (legacy) console.log(`legacy rows (field pre-adoption, tolerated): ${legacy}`);
-	console.log(`class taxonomy: ${cls.classCount} classes; probe patterns ${cls.probeCount}; delegation patterns ${cls.delegationCount}; agreement + samples ok`);
+	console.log(`class taxonomy: ${cls.classCount} classes; probe patterns ${cls.probeCount}; delegation patterns ${cls.delegationCount}; pattern-set agreement ok`);
 	if (warnings.length) {
 		console.log(`warnings: ${warnings.length}`);
 		for (const w of warnings) console.log(`  - ${w}`);

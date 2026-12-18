@@ -129,7 +129,6 @@ const INHERITED_MAX_DEPTH = parseEnvInt(process.env.RPC_DELEGATE_MAX_DEPTH);
 const SPAWN_TIMEOUT_MS = 15_000; // spawn + reader attach (service-internal)
 const HANDSHAKE_TIMEOUT_MS = 30_000; // get_state response
 const PROMPT_RESPONSE_TIMEOUT_MS = 60_000; // prompt acceptance response
-const STEER_TIMEOUT_MS = 30_000;
 const CLEAR_QUEUE_TIMEOUT_MS = 10_000;
 const ABORT_TIMEOUT_MS = 15_000;
 const STATS_TIMEOUT_MS = 5_000;
@@ -1206,8 +1205,6 @@ export default function (pi: ExtensionAPI) {
 			// settled path here, and by the watchdog on orphan/not-settled paths.
 			const promptPath = agentPromptPath(sessionId);
 			// Machine-event sink: the transport forwards typed events here.
-			// (STEER would be intercepted tool-side — v1 sends none; the
-			// machine + transport capability is tested and documented.)
 			const sink = (ev: RpcEvent) => a.send(ev);
 
 			// Abort always wins: the tool's signal → KILL (legal in every

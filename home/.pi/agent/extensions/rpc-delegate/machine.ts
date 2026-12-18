@@ -28,7 +28,7 @@
  *           ──DEADLINE (after timeoutSecs — hard-cap backstop)──> cancelling (timeout)
  *           ──STALL_DETECTED (silent child, no tool open)──> cancelling (timeout)
  *           ──KILL──> cancelling (aborted)   ──PROTOCOL_FATAL──> cancelling
- *           ──STEER/TOOL_x/EXT_UI/AGENT_x──> running (self, evidence)
+ *           ──TOOL_x/EXT_UI/AGENT_x──> running (self, evidence)
  *           fast completion: agent_settled seen while prompting → running's
  *           `always` routes to collecting before the run deadline arms.
  *
@@ -88,9 +88,6 @@ export interface TransportEvidence {
 	/** Capped transport diagnostic ring (PROTOCOL_FATAL, stall, late
 	 *  responses, auto-cancelled UI, dropped oversized records). */
 	logs: string[];
-	lastUsage: unknown | null;
-	uiAutoCancelled: number;
-	fatalReason: string | null;
 	/** Millis of the last protocol byte from the child (null before any output)
 	 *  — progress surfaces silence; the stall timer resets on it. */
 	lastRecordAt: number | null;
@@ -179,7 +176,6 @@ export interface RpcContext extends RequestSpec {
 	codemodeErrors: number;
 	lastToolNames: string[];
 	uiRequests: number;
-	lastSteer: string | null;
 
 	// Outcome plumbing — set on the way into collecting/cancelling; routes finals
 	outcome: "settled" | "error" | "timeout" | "aborted" | null;
@@ -247,8 +243,7 @@ export type RpcEvent =
 	| { type: "MESSAGE_END"; stopReason: string | null; errorMessage: string | null } // assistant only
 	| { type: "TOOL_START"; toolName: string }
 	| { type: "TOOL_END"; toolName: string; isError: boolean }
-	| { type: "EXT_UI_REQUEST"; method: string; title: string }
-	| { type: "STEER"; message: string };
+	| { type: "EXT_UI_REQUEST"; method: string; title: string };
 
 // ---------------------------------------------------------------------------
 // Service contracts (typed stubs; index.ts wires real IO, test.ts stubs)
@@ -348,7 +343,6 @@ export function initialContext(): RpcContext {
 		codemodeErrors: 0,
 		lastToolNames: [],
 		uiRequests: 0,
-		lastSteer: null,
 		outcome: null,
 		successVerdict: null,
 		deadlineHit: false,
@@ -823,7 +817,6 @@ export const rpcMachine = setup({
 			};
 		}),
 		seeUiRequest: on("EXT_UI_REQUEST", (ev, c) => ({ uiRequests: c.uiRequests + 1 })),
-		steerSent: on("STEER", (ev) => ({ lastSteer: ev.message })),
 		collect: onOutput<CollectOutput>((out, c) => ({
 			artifacts: out.artifacts,
 			summary: buildSummary(c.artifactPaths, out.artifacts),
@@ -919,7 +912,6 @@ export const rpcMachine = setup({
 			on: {
 				...SHARED_RUN_ON,
 				AGENT_SETTLED: { target: "collecting", actions: "markSettled" },
-				STEER: { actions: "steerSent" },
 				// Silent child (no protocol bytes, no open child tool) — the
 				// transport's liveness timer fired. Pre-run states do NOT declare
 				// this: their command timeouts (≤60s) beat the stall gap, so a

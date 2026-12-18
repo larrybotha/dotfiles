@@ -107,9 +107,6 @@ class FakeTransport implements TransportHandle {
 			stderrTail: "",
 			assistantTextTail: "",
 			logs: [],
-			lastUsage: null,
-			uiAutoCancelled: 0,
-			fatalReason: null,
 			lastRecordAt: null,
 			openTools: 0,
 		};
@@ -1070,21 +1067,6 @@ await ok("KILL during collecting (post-settle) → success; late abort dropped, 
 await ok("late KILL after terminal is dropped; terminal is final", async () => {
 	const a = await drive();
 	a.send({ type: "KILL" });
-	assert.equal(a.getSnapshot().value, "success");
-});
-
-// --- STEER capability (machine + transport tested; no tool wiring yet) -----------
-
-await ok("STEER in running → self-transition, tracked (capability for future wiring)", async () => {
-	const stub = makeStubs();
-	const a = makeActor(stub);
-	begin(a);
-	await waitFor(a, (s) => s.matches("running"), { timeout: 2000 });
-	a.send({ type: "STEER", message: "Focus on tests only" });
-	assert.equal(a.getSnapshot().value, "running");
-	assert.equal(a.getSnapshot().context.lastSteer, "Focus on tests only");
-	a.send({ type: "AGENT_SETTLED" });
-	await waitFor(a, (s) => isFinal(s), { timeout: 2000 });
 	assert.equal(a.getSnapshot().value, "success");
 });
 

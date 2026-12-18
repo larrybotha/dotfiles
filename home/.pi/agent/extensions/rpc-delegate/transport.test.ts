@@ -140,7 +140,6 @@ await ok("run events forwarded: AGENT_START, MESSAGE_END, AGENT_SETTLED; evidenc
 	// responses and deltas are service-side only — never machine events
 	assert.ok(!types.includes("BEGIN") && !types.includes("KILL"));
 assert.equal(h.transport.getEvidence().assistantTextTail, "Done.");
-	assert.deepEqual(h.transport.getEvidence().lastUsage, { totalTokens: 42 });
 	await h.transport.closeStdin();
 	await h.transport.waitForExit(5000);
 	h.transport.killHard();
@@ -199,7 +198,8 @@ await ok("malformed JSON record → PROTOCOL_FATAL; pending rejected; further co
 	const pending = h.transport.sendCommand({ type: "prompt", message: "go" }, 3000);
 	await assert.rejects(() => pending, ProtocolFatalError);
 	await waitForEvent(h, "PROTOCOL_FATAL");
-	assert.match(h.transport.getEvidence().fatalReason ?? "", /malformed JSON/);
+	const fatal = h.events.find((e) => e.type === "PROTOCOL_FATAL");
+	assert.match((fatal as { reason: string }).reason, /malformed JSON/);
 	await assert.rejects(
 		() => h.transport.sendCommand({ type: "get_state" }, 1000),
 		ProtocolFatalError,
@@ -227,7 +227,8 @@ await ok("response id not in pending map → PROTOCOL_FATAL", async () => {
 	const r = await h.transport.sendCommand({ type: "get_state" }, 2000);
 	assert.equal(r.success, true);
 	await waitForEvent(h, "PROTOCOL_FATAL");
-	assert.match(h.transport.getEvidence().fatalReason ?? "", /does not match any pending command/);
+	const fatal = h.events.find((e) => e.type === "PROTOCOL_FATAL");
+	assert.match((fatal as { reason: string }).reason, /does not match any pending command/);
 	h.transport.killHard();
 });
 
@@ -242,8 +243,7 @@ await ok("command timeout rejects; a late response is logged, NOT fatal", async 
 	// the late response (400ms) arrives for the settled entry — tolerated
 	await new Promise((r) => setTimeout(r, 700));
 	assert.equal(h.events.filter((e) => e.type === "PROTOCOL_FATAL").length, 0);
-	assert.equal(h.transport.diagnostics.lateResponses, 1);
-	assert.ok(h.logs.some((l) => /late response for settled command/.test(l)));
+	assert.equal(h.logs.filter((l) => /late response for settled command/.test(l)).length, 1);
 	await h.transport.closeStdin();
 	await h.transport.waitForExit(5000);
 	h.transport.killHard();
@@ -271,8 +271,8 @@ await ok("extension UI dialog auto-cancelled; notification never blocks; event f
 	await h.transport.sendCommand({ type: "prompt", message: "go" }, 2000);
 	await waitForEvent(h, "AGENT_SETTLED");
 	await new Promise((r) => setTimeout(r, 300)); // auto-response round trip
-	assert.equal(h.transport.getEvidence().uiAutoCancelled, 1);
 	assert.ok(h.events.some((e) => e.type === "EXT_UI_REQUEST"));
+	assert.ok(h.logs.some((l) => /auto-cancelled extension UI dialog/.test(l)));
 	const log = fs.readFileSync(h.logFile, "utf-8");
 	assert.ok(/ui:ui-1:cancelled/.test(log), `expected cancelled UI response in log, got: ${log}`);
 	await h.transport.closeStdin();
@@ -290,7 +290,6 @@ await ok("flood: 3000 deltas dropped, tool events bounded, machine survives", as
 	const toolStarts = h.events.filter((e) => e.type === "TOOL_START").length;
 	assert.equal(toolStarts, 100);
 	assert.equal(h.events.filter((e) => e.type === "TOOL_END").length, 100);
-	assert.equal((h.transport.getEvidence().lastUsage as { totalTokens?: number } | null)?.totalTokens, 2999);
 	await h.transport.closeStdin();
 	await h.transport.waitForExit(5000);
 	h.transport.killHard();
@@ -300,7 +299,6 @@ await ok("oversized record dropped (not fatal); later records still parsed", asy
 	const h = await startTransport("oversized");
 	await h.transport.sendCommand({ type: "prompt", message: "go" }, 30_000);
 	await waitForEvent(h, "AGENT_SETTLED", 30_000);
-	assert.ok(h.transport.diagnostics.droppedRecords >= 1);
 	assert.equal(h.events.filter((e) => e.type === "PROTOCOL_FATAL").length, 0);
 	assert.ok(h.logs.some((l) => /oversized/.test(l)));
 	h.transport.killHard();

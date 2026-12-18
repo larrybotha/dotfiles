@@ -80,6 +80,9 @@ const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
  *  unknown (forward-compatibility). */
 const IGNORED_EVENT_TYPES = new Set([
 	"auto_retry_end",
+	"auto_retry_start",
+	"compaction_start",
+	"compaction_end",
 	"summarization_retry_scheduled",
 	"summarization_retry_attempt_start",
 	"summarization_retry_finished",
@@ -92,15 +95,6 @@ const IGNORED_EVENT_TYPES = new Set([
 	"thinking_level_changed",
 	"entry_appended",
 ]);
-
-/** Diagnostics counters (compaction/retry evidence — log-only, never machine events). */
-export interface TransportDiagnostics {
-	compactions: number;
-	autoRetries: number;
-	lateResponses: number;
-	droppedRecords: number;
-	unknownEventTypes: number;
-}
 
 export interface TransportOptions {
 	/** Binary to run (pi resolution result). */
@@ -188,8 +182,6 @@ export class RpcTransport implements TransportHandle {
 	private stderrBytes = 0;
 	private logs: string[] = [];
 	private assistantTail = "";
-	private lastUsage: unknown = null;
-	private uiAutoCancelled = 0;
 	private started = false;
 	// Stall supervision (liveness timer + watchdog heartbeat)
 	private stallGapMs: number | null = null;
@@ -204,13 +196,6 @@ export class RpcTransport implements TransportHandle {
 	private hbIntervalMs = 1000;
 	private hbLastWrite = 0;
 	private hbLastOpen = -1;
-	public readonly diagnostics: TransportDiagnostics = {
-		compactions: 0,
-		autoRetries: 0,
-		lateResponses: 0,
-		droppedRecords: 0,
-		unknownEventTypes: 0,
-	};
 
 	private opts: TransportOptions;
 	constructor(opts: TransportOptions) {
@@ -429,9 +414,6 @@ export class RpcTransport implements TransportHandle {
 			stderrTail: Buffer.concat(this.stderrChunks).toString("utf8"),
 			assistantTextTail: this.assistantTail,
 			logs: [...this.logs],
-			lastUsage: this.lastUsage,
-			uiAutoCancelled: this.uiAutoCancelled,
-			fatalReason: this.fatalReason,
 			lastRecordAt: this.lastRecordAt,
 			openTools: this.openTools,
 		};
@@ -541,12 +523,10 @@ export class RpcTransport implements TransportHandle {
 		if (this.dropping) {
 			const idx = data.indexOf(0x0a);
 			if (idx === -1) {
-				this.diagnostics.droppedRecords++;
 				this.log(`discarding oversized stdout remainder (${data.length} bytes, still no LF)`);
 				this.tail = Buffer.alloc(0);
 				return;
 			}
-			this.diagnostics.droppedRecords++;
 			this.log(`dropped oversized stdout record (resuming at next LF)`);
 			data = data.subarray(idx + 1);
 			this.dropping = false;
@@ -564,7 +544,6 @@ export class RpcTransport implements TransportHandle {
 		}
 		this.tail = data.subarray(start);
 		if (this.tail.length > MAX_RECORD_BYTES) {
-			this.diagnostics.droppedRecords++;
 			this.log(`dropped oversized stdout record (${this.tail.length} bytes without LF)`);
 			this.tail = Buffer.alloc(0);
 			this.dropping = true;
@@ -611,7 +590,6 @@ export class RpcTransport implements TransportHandle {
 				return;
 			}
 			if (entry.settled) {
-				this.diagnostics.lateResponses++;
 				this.log(`late response for settled command '${entry.commandType}' (${id}) — ignored`);
 				return;
 			}
@@ -644,8 +622,7 @@ export class RpcTransport implements TransportHandle {
 				this.handleMessageEnd(r);
 				return;
 			case "message_update":
-				// Deltas are never forwarded; keep only the cumulative usage.
-				if (r.usage) this.lastUsage = r.usage;
+				// Deltas are never forwarded.
 				return;
 			case "tool_execution_start":
 				this.openTools++;
@@ -661,13 +638,6 @@ export class RpcTransport implements TransportHandle {
 					isError: r.isError === true,
 				});
 				return;
-			case "compaction_start":
-			case "compaction_end":
-				this.diagnostics.compactions++;
-				return;
-			case "auto_retry_start":
-				this.diagnostics.autoRetries++;
-				return;
 			case "extension_error":
 				this.log(
 					`extension_error in child: ${str(r.extensionPath)} ${str(r.event)}: ${str(r.error)}`,
@@ -676,7 +646,6 @@ export class RpcTransport implements TransportHandle {
 			default:
 				if (IGNORED_EVENT_TYPES.has(type)) return;
 				// Unknown session event: logged, never fatal (forward compatibility).
-				this.diagnostics.unknownEventTypes++;
 				this.log(`unrecognized session event type '${type || "(none)"}' — ignored`);
 				return;
 		}
@@ -693,7 +662,6 @@ export class RpcTransport implements TransportHandle {
 	private handleMessageEnd(r: Record<string, unknown>): void {
 		const m = isRec(r.message) ? r.message : null;
 		if (!m || m.role !== "assistant") return;
-		if (m.usage) this.lastUsage = m.usage;
 		if (Array.isArray(m.content)) {
 			const texts: string[] = [];
 			for (const b of m.content) {
@@ -722,7 +690,6 @@ export class RpcTransport implements TransportHandle {
 				this.write({ type: "extension_ui_response", id, cancelled: true }).catch(() => {
 					/* child dying — the exit path reports it */
 				});
-				this.uiAutoCancelled++;
 			}
 			this.log(`auto-cancelled extension UI dialog '${method}' (${title || id || "no id"})`);
 		} else {

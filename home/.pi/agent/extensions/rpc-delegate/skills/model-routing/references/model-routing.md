@@ -66,7 +66,7 @@ per-class samples) is single-sourced in `../scripts/classes.mjs` —
 imported by `check.mjs` and by the rpc-delegate extension
 (`model-routing-classes` file: dependency in the extensions
 `package.json`). `--lint` asserts pattern-set agreement per shared
-class and classifies one sample per class. Shared script helpers
+class. Shared script helpers
 (argument parsing, catalog flattening, first-party filter, probe pool,
 lenient JSONL reader, capability filter, routing policy/gate/ordering,
 fallback pick) are single-sourced in `../scripts/shared.mjs` — used by

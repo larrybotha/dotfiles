@@ -8,7 +8,7 @@
  *  extension's combined failure surfaces (classifyFailure); order
  *  matters — first match wins. Alternations must agree (lowercased)
  *  between the two sets for shared classes; check.mjs --lint enforces
- *  that plus one sample per class. */
+ *  that. */
 
 export const FAILURE_CLASSES = Object.freeze([
 	'thinking-map-400',
@@ -23,22 +23,6 @@ export const FAILURE_CLASSES = Object.freeze([
 	'spawn-enoent',
 	'other',
 ]);
-
-/** Detection route per class:
- *  - metadata:   models-store/models.json lint (never probe-classifiable)
- *  - probe:      probe output classification
- *  - delegation: rpc child failure surfaces (telemetry)
- *  `other` is the delegation-side fallback; probes never emit it. */
-export const CLASS_DETECTION = Object.freeze({
-	'thinking-map-400': 'metadata+delegation',
-	'access-403': 'probe+delegation',
-	'endpoint-410': 'probe+delegation',
-	'free-tier-403': 'probe+delegation',
-	'param-400': 'probe+delegation',
-	'unavailable-400': 'probe+delegation',
-	'spawn-enoent': 'delegation',
-	other: 'delegation',
-});
 
 /** Probe-side substrings (lowercase). First matching class wins. */
 export const PROBE_PATTERNS = Object.freeze({
@@ -68,33 +52,3 @@ export const DELEGATION_PATTERNS = Object.freeze([
 	Object.freeze({ cls: 'unavailable-400', pattern: /Model is unavailable/i }),
 	Object.freeze({ cls: 'thinking-map-400', pattern: /thinking[^\n]{0,60}disabled|disabled[^\n]{0,60}thinking/i }),
 ]);
-
-/** One sample per class; --lint classifies each and fails on mismatch. */
-export const PROBE_SAMPLES = Object.freeze({
-	'access-403': Object.freeze(['Error: Model access is disabled for gpt-5.6-sol']),
-	'endpoint-410': Object.freeze([
-		'Error: Endpoint unavailable for kimi-k2.7-code',
-		'Error: Model exo-free has been deprecated.',
-		'ModelDeprecated: kimi-k2.7-code',
-	]),
-	'free-tier-403': Object.freeze(['FreeTierError: the free tier is app-only']),
-	'param-400': Object.freeze([
-		'Error: model does not support parameter reasoningEffort',
-		'Error: unsupported parameter temperature',
-	]),
-	'unavailable-400': Object.freeze(['Error: Model is unavailable']),
-});
-
-export const DELEGATION_SAMPLES = Object.freeze({
-	'spawn-enoent': Object.freeze([
-		'Error: Failed to spawn RPC child: spawn /opt/homebrew/Cellar/node/26.11.1/bin/node ENOENT',
-		'RPC child process died (exit ?, signal error: spawn /opt/homebrew/Cellar/node/26.11.1/bin/node ENOENT) — run lost',
-	]),
-	'free-tier-403': Object.freeze(['FreeTierError: the free tier is app-only']),
-	'access-403': Object.freeze(['Error: Model access is disabled for this account']),
-	'endpoint-410': Object.freeze(['410: endpoint unavailable', 'ModelDeprecated: kimi-k2.7-code']),
-	'param-400': Object.freeze(['request does not support parameter reasoningEffort']),
-	'unavailable-400': Object.freeze(['Model is unavailable']),
-	'thinking-map-400': Object.freeze(['400: thinking.type.disabled requires adaptive thinking']),
-	other: Object.freeze(['Error: rate limit exceeded, retries exhausted']),
-});

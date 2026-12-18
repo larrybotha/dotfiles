@@ -118,12 +118,7 @@ the protocol failure modes via `FAKE_MODE` (see its header).
 
 ## Streaming
 
-- Stream events (message/tool) are observed live from the RPC pipe.
-- `STEER` is machine-supported as evidence only: `running` accepts it as a
-  self-transition (tracked in `lastSteer`). Nothing emits it — the
-  transport has no steer path and the tool's `onUpdate` progress channel
-  is one-way. Mid-turn steering would ride the host's `streamingBehavior:
-"steer"` input channel; no emitter exists.
+Stream events (message/tool) are observed live from the RPC pipe.
 
 ## Bundled skill
 
