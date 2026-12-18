@@ -57,7 +57,18 @@ try {
 	assert.match(out, /modelSource must be "pinned", "registry", or "default" \(got "bogus"\)/);
 	// Adoption-window semantics: the legacy first row is summarized, not flagged.
 	assert.match(out, /legacy rows .*modelSource=1/);
-	console.log("✓ check.mjs: modelSource soft-key adoption + value domain");
+
+	// RPC_DELEGATE_TELEMETRY env override is honored (shared with writer).
+	const envLog = path.join(dir, "env-telemetry.jsonl");
+	fs.writeFileSync(envLog, `${JSON.stringify(baseRow())}\n`, "utf8");
+	const envRes = spawnSync(process.execPath, [SCRIPT, "--lint"], {
+		encoding: "utf8",
+		env: { ...process.env, RPC_DELEGATE_TELEMETRY: envLog },
+	});
+	const envOut = `${envRes.stdout}\n${envRes.stderr}`;
+	assert.equal(envRes.status, 0, `expected clean lint via env override, got ${envRes.status}\n${envOut}`);
+	assert.match(envOut, /telemetry rows: 1/);
+	console.log("✓ check.mjs: modelSource soft-key adoption + value domain + telemetry env override");
 } finally {
 	fs.rmSync(dir, { recursive: true, force: true });
 }

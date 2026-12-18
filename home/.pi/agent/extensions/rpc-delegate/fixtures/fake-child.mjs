@@ -94,6 +94,11 @@ const handlers = {
 			write({ type: "agent_settled" });
 			return;
 		}
+		if (MODE === "logflood") {
+			for (let i = 0; i < 50; i++) write({ type: `bogus_event_${i}` });
+			write({ type: "agent_settled" });
+			return;
+		}
 		if (MODE === "flood") {
 			for (let i = 0; i < 3000; i++) {
 				write({
@@ -146,6 +151,9 @@ const handlers = {
 if (MODE === "stderr") {
 	process.stderr.write("warning: some diagnostic noise\n");
 	process.stderr.write("error: more noise\n");
+}
+if (MODE === "stderr-huge") {
+	process.stderr.write("x".repeat(20000) + "TAIL-MARKER\n");
 }
 
 // --- stdin reader (manual LF split) -------------------------------------------

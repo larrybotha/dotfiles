@@ -319,6 +319,29 @@ await ok("stderr tail captured (bounded), diagnostics never parsed as protocol",
 	h.transport.killHard();
 });
 
+await ok("oversized stderr chunk is capped to the tail window", async () => {
+	const h = await startTransport("stderr-huge");
+	await h.transport.sendCommand({ type: "prompt", message: "go" }, 2000);
+	await waitForEvent(h, "AGENT_SETTLED");
+	h.transport.closeStdin();
+	await h.transport.waitForExit(5000);
+	const tail = h.transport.getEvidence().stderrTail;
+	assert.ok(tail.length <= 8192, `stderr tail length ${tail.length} exceeds cap`);
+	assert.match(tail, /TAIL-MARKER/);
+	h.transport.killHard();
+});
+
+await ok("diagnostic log ring is capped and exposed as evidence", async () => {
+	const h = await startTransport("logflood");
+	await h.transport.sendCommand({ type: "prompt", message: "go" }, 2000);
+	await waitForEvent(h, "AGENT_SETTLED");
+	const logs = h.transport.getEvidence().logs;
+	assert.ok(logs.length > 0, "expected diagnostic logs");
+	assert.ok(logs.length <= 20, `log ring length ${logs.length} exceeds cap`);
+	assert.match(logs[logs.length - 1]!, /bogus_event_49/);
+	h.transport.killHard();
+});
+
 // -- stall supervision (liveness timer, open-tool suppression, heartbeat) ------
 
 await ok("stall: silent child (no tool open) → STALL_DETECTED once, stallMs exact", async () => {

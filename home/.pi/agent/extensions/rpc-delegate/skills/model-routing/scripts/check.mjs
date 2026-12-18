@@ -18,7 +18,8 @@
 // Flags:
 //   --catalog <path>      override catalog location (default: paths.json)
 //   --models-config <path>  override models config location
-//   --telemetry <path>    override telemetry location
+//   --telemetry <path>    override telemetry location (default: module-relative
+//                         extension telemetry.jsonl, or RPC_DELEGATE_TELEMETRY)
 //   --auth <path>        override auth.json location (live-listing key)
 //   Unknown flags or stray arguments exit 2 — a typo must never fall
 //   through to a paid network refresh.
@@ -762,10 +763,15 @@ async function main() {
 		console.error('paths.json: probeCommand must be a non-empty array');
 		process.exit(1);
 	}
+	const defaultTelemetry = path.resolve(skillDir, '..', '..', 'telemetry.jsonl');
 	const paths = {
 		catalog: flags.has('--catalog') ? expandTilde(flags.get('--catalog')) : expandTilde(pathsCfg.catalog),
 		modelsConfig: flags.has('--models-config') ? expandTilde(flags.get('--models-config')) : expandTilde(pathsCfg.modelsConfig),
-		telemetry: flags.has('--telemetry') ? expandTilde(flags.get('--telemetry')) : expandTilde(pathsCfg.telemetry),
+		telemetry: flags.has('--telemetry')
+			? expandTilde(flags.get('--telemetry'))
+			: process.env.RPC_DELEGATE_TELEMETRY
+				? expandTilde(process.env.RPC_DELEGATE_TELEMETRY)
+				: defaultTelemetry,
 		auth: flags.has('--auth') ? expandTilde(flags.get('--auth')) : expandTilde(pathsCfg.auth || '~/.pi/agent/auth.json'),
 		liveModels: pathsCfg.liveModels || {},
 		verdicts: path.join(skillDir, 'assets/verdicts.json'),

@@ -85,6 +85,9 @@ export interface CommandResponse {
 export interface TransportEvidence {
 	stderrTail: string;
 	assistantTextTail: string;
+	/** Capped transport diagnostic ring (PROTOCOL_FATAL, stall, late
+	 *  responses, auto-cancelled UI, dropped oversized records). */
+	logs: string[];
 	lastUsage: unknown | null;
 	uiAutoCancelled: number;
 	fatalReason: string | null;
@@ -559,6 +562,20 @@ function pushToolRing(ring: string[], name: string): string[] {
 	return next.length > TOOL_RING_CAP ? next.slice(next.length - TOOL_RING_CAP) : next;
 }
 
+/** Final routing decision at stopping — single source for the route guards.
+ *  `outcome === null` is a machine bug (it is never a legitimate state), so it
+ *  gets its own explicit route instead of being masked as a generic error. */
+export type StoppingRoute = "timeout" | "aborted" | "machine-bug" | "error" | "success" | null;
+
+export function stoppingRoute(c: Pick<RpcContext, "outcome" | "successVerdict">): StoppingRoute {
+	if (c.outcome === "timeout") return "timeout";
+	if (c.outcome === "aborted") return "aborted";
+	if (c.outcome === null) return "machine-bug";
+	if (c.outcome === "error") return "error";
+	if (c.outcome === "settled") return c.successVerdict === true ? "success" : "error";
+	return null;
+}
+
 // ---------------------------------------------------------------------------
 // Machine
 // ---------------------------------------------------------------------------
@@ -591,6 +608,25 @@ function onOutput<T>(apply: (output: T, c: RpcContext) => Partial<RpcContext>) {
 		const out = (event as { output?: unknown }).output;
 		return out !== undefined ? apply(out as T, context) : {};
 	});
+}
+
+function beginViolation(event: Extract<RpcEvent, { type: "BEGIN" }>, context: RpcContext): string | null {
+	if (context.sessionId !== "") {
+		return `actor already owns delegation "${context.sessionId}"`;
+	}
+	return (
+		paramsViolation(
+			event.task,
+			event.timeoutSecs,
+			event.artifactPaths,
+			event.provider,
+			event.model,
+			event.tools,
+			event.artifactPolicy,
+			event.extensions ?? null,
+			event.maxDepth,
+		) ?? depthViolation(event.depth, event.maxDepth)
+	);
 }
 
 /** Identical handlers shared by prompting and running: evidence-only
@@ -644,20 +680,7 @@ export const rpcMachine = setup({
 	},
 	guards: {
 		beginLegal: ({ context, event }) =>
-			event.type === "BEGIN" &&
-			paramsViolation(
-				event.task,
-				event.timeoutSecs,
-				event.artifactPaths,
-				event.provider,
-				event.model,
-				event.tools,
-				event.artifactPolicy,
-				event.extensions ?? null,
-				event.maxDepth,
-			) === null &&
-			depthViolation(event.depth, event.maxDepth) === null &&
-			context.sessionId === "",
+			event.type === "BEGIN" && beginViolation(event, context) === null,
 		// promptService onDone routing (started/queued vs handled — no run)
 		promptStarted: ({ event }) => {
 			if (!("output" in event)) return false;
@@ -671,16 +694,28 @@ export const rpcMachine = setup({
 		// Fast-completion race: settled already seen when running is entered
 		settledFast: ({ context }) => context.agentSettledSeen && context.outcome === null,
 		// Final routing at stopping (outcome + success semantics)
-		routeTimeout: ({ context }) => context.outcome === "timeout",
-		routeAborted: ({ context }) => context.outcome === "aborted",
-		routeError: ({ context }) =>
-			context.outcome === "error" ||
-			context.outcome === null ||
-			(context.outcome === "settled" && context.successVerdict === false),
-		routeSuccess: ({ context }) =>
-			context.outcome === "settled" && context.successVerdict === true,
+		routeTimeout: ({ context }) => stoppingRoute(context) === "timeout",
+		routeAborted: ({ context }) => stoppingRoute(context) === "aborted",
+		// Explicit machine-bug route: stopping must never see outcome === null.
+		routeMachineBug: ({ context }) => stoppingRoute(context) === "machine-bug",
+		routeError: ({ context }) => stoppingRoute(context) === "error",
+		routeSuccess: ({ context }) => stoppingRoute(context) === "success",
 	},
 	actions: {
+		markIllegalBegin: assign(({ context, event }) => {
+			const violation =
+				event.type === "BEGIN"
+					? beginViolation(event, context)
+					: `expected BEGIN, got ${event.type}`;
+			return {
+				outcome: "error" as const,
+				failureDetail: `Illegal BEGIN: ${violation ?? "rejected by beginLegal guard"}`,
+			};
+		}),
+		markMachineBug: assign(({ context }) => ({
+			outcome: "error" as const,
+			failureDetail: `Internal machine bug: stopping reached with outcome === null${context.failureDetail ? ` (${context.failureDetail})` : ""}`,
+		})),
 		begin: assign(({ event }) => {
 			if (event.type !== "BEGIN") return {};
 			const { type: _type, launch: _launch, ...spec } = event;
@@ -817,7 +852,12 @@ export const rpcMachine = setup({
 	initial: "idle",
 	states: {
 		idle: {
-			on: { BEGIN: { guard: "beginLegal", target: "spawning", actions: "begin" } },
+			on: {
+				BEGIN: [
+					{ guard: "beginLegal", target: "spawning", actions: "begin" },
+					{ target: "error", actions: "markIllegalBegin" },
+				],
+			},
 		},
 		spawning: {
 			invoke: {
@@ -935,6 +975,7 @@ export const rpcMachine = setup({
 				onDone: [
 					{ guard: "routeTimeout", target: "timeout", actions: "recordStop" },
 					{ guard: "routeAborted", target: "aborted", actions: "recordStop" },
+					{ guard: "routeMachineBug", target: "error", actions: ["recordStop", "markMachineBug"] },
 					{ guard: "routeError", target: "error", actions: "recordStop" },
 					{ guard: "routeSuccess", target: "success", actions: "recordStop" },
 				],
@@ -943,6 +984,7 @@ export const rpcMachine = setup({
 				onError: [
 					{ guard: "routeTimeout", target: "timeout" },
 					{ guard: "routeAborted", target: "aborted" },
+					{ guard: "routeMachineBug", target: "error", actions: "markMachineBug" },
 					{ guard: "routeError", target: "error" },
 					{ guard: "routeSuccess", target: "success" },
 				],

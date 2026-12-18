@@ -71,6 +71,7 @@ export class ChildDiedError extends Error {
 const MAX_RECORD_BYTES = 16 * 1024 * 1024;
 const STDERR_TAIL_BYTES = 8 * 1024;
 const ASSISTANT_TAIL_CHARS = 4000;
+const LOG_RING_CAP = 20;
 const KILL_TERM_TO_KILL_MS = 250;
 
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
@@ -185,6 +186,7 @@ export class RpcTransport implements TransportHandle {
 	private dropping = false;
 	private stderrChunks: Buffer[] = [];
 	private stderrBytes = 0;
+	private logs: string[] = [];
 	private assistantTail = "";
 	private lastUsage: unknown = null;
 	private uiAutoCancelled = 0;
@@ -216,6 +218,8 @@ export class RpcTransport implements TransportHandle {
 	}
 
 	private log(msg: string): void {
+		this.logs.push(msg);
+		if (this.logs.length > LOG_RING_CAP) this.logs.shift();
 		this.opts.onLog?.(msg);
 	}
 
@@ -424,6 +428,7 @@ export class RpcTransport implements TransportHandle {
 		return {
 			stderrTail: Buffer.concat(this.stderrChunks).toString("utf8"),
 			assistantTextTail: this.assistantTail,
+			logs: [...this.logs],
 			lastUsage: this.lastUsage,
 			uiAutoCancelled: this.uiAutoCancelled,
 			fatalReason: this.fatalReason,
@@ -757,6 +762,11 @@ export class RpcTransport implements TransportHandle {
 	}
 
 	private onStderrChunk(chunk: Buffer): void {
+		if (chunk.length >= STDERR_TAIL_BYTES) {
+			this.stderrChunks = [chunk.subarray(chunk.length - STDERR_TAIL_BYTES)];
+			this.stderrBytes = STDERR_TAIL_BYTES;
+			return;
+		}
 		this.stderrChunks.push(chunk);
 		this.stderrBytes += chunk.length;
 		while (this.stderrBytes > STDERR_TAIL_BYTES && this.stderrChunks.length > 1) {

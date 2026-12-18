@@ -109,9 +109,7 @@ const STATUS_ICONS: Record<DelegateStatus, readonly [ThemeColor, string]> = {
 	error: ["error", "✗"],
 };
 
-const EXEC_DIR =
-	process.env.RPC_DELEGATE_DIR ??
-	path.join(os.homedir(), ".pi/agent/extensions/rpc-delegate");
+const EXEC_DIR = process.env.RPC_DELEGATE_DIR ?? path.dirname(fileURLToPath(import.meta.url));
 const WATCHDOG = path.join(EXEC_DIR, "watchdog.mjs");
 
 /** Env-parsed delegation lineage — set by an ancestor rpc_delegate_task in
@@ -166,6 +164,8 @@ interface RpcDelegateDetails {
 	summary: string;
 	assistantTextTail: string;
 	stderr: string;
+	/** Capped transport diagnostic ring — surfaced on error results. */
+	logs: string[];
 	toolCalls: number;
 	/** `codemode` outer tool calls observed (script runs). */
 	codemodeUsed: boolean;
@@ -627,6 +627,7 @@ function blankDetails(task: string): RpcDelegateDetails {
 		summary: "",
 		assistantTextTail: "",
 		stderr: "",
+		logs: [],
 		toolCalls: 0,
 		codemodeUsed: false,
 		codemodeErrors: 0,
@@ -651,6 +652,7 @@ function detailsFromSnapshot(
 	assistantTextTail: string,
 	stderr: string,
 	agentName: string | null = null,
+	logs: string[] = [],
 ): RpcDelegateDetails {
 	const snap = a.getSnapshot();
 	const c: RpcContext = snap.context;
@@ -674,6 +676,7 @@ function detailsFromSnapshot(
 		summary,
 		assistantTextTail,
 		stderr,
+		logs,
 		toolCalls: c.toolCalls,
 		codemodeUsed: c.codemodeCalls > 0,
 		codemodeErrors: c.codemodeErrors,
@@ -711,7 +714,7 @@ function usageSummary(d: RpcDelegateDetails): {
 	};
 }
 
-function buildResultText(d: RpcDelegateDetails): string {
+export function buildResultText(d: RpcDelegateDetails): string {
 	let text = `## rpc_delegate_task — ${d.status}\n\n${d.summary}`;
 
 	if (d.promptDisposition === "queued") {
@@ -771,6 +774,11 @@ function buildResultText(d: RpcDelegateDetails): string {
 
 	if (d.stderr) {
 		text += `\n\n### Stderr tail\n\n\`\`\`\n${d.stderr.slice(0, 1000)}\n\`\`\``;
+	}
+
+	if (d.status !== "success" && d.logs.length > 0) {
+		const tail = d.logs.slice(-10).join("\n").slice(-1000);
+		text += `\n\n### Diagnostics\n\n\`\`\`\n${tail}\n\`\`\``;
 	}
 
 	return text;
@@ -940,7 +948,7 @@ function resultFromSnapshot(
 	agentName: string | null = null,
 ) {
 	const ev = a.getSnapshot().context.transport?.getEvidence();
-	const d = detailsFromSnapshot(a, ev?.assistantTextTail ?? "", ev?.stderrTail ?? "", agentName);
+	const d = detailsFromSnapshot(a, ev?.assistantTextTail ?? "", ev?.stderrTail ?? "", agentName, ev?.logs ?? []);
 	if (rejected) d.rejected = rejected;
 	const text =
 		buildResultText(d) + (warnings && warnings.length > 0 ? `\n\n${warnings.join("\n")}` : "");
@@ -1286,11 +1294,13 @@ export default function (pi: ExtensionAPI) {
 			if (!settled) {
 				// honest state — the machine keeps driving in the background
 				const transport = a.getSnapshot().context.transport;
+				const ev = transport?.getEvidence();
 				const d = detailsFromSnapshot(
 					a,
-					transport?.getEvidence().assistantTextTail ?? "",
-					transport?.getEvidence().stderrTail ?? "",
+					ev?.assistantTextTail ?? "",
+					ev?.stderrTail ?? "",
 					resolved.agentName,
+					ev?.logs ?? [],
 				);
 				d.fallbackFrom = attempt.fallbackFrom;
 				appendTelemetryRow(d, {
@@ -1516,6 +1526,11 @@ export default function (pi: ExtensionAPI) {
 					container.addChild(new Spacer(1));
 					container.addChild(new Text(theme.fg("muted", "─── Stderr tail ───"), 0, 0));
 					container.addChild(new Text(theme.fg("error", d.stderr.slice(0, 500)), 0, 0));
+				}
+				if (d.status !== "success" && d.logs.length > 0) {
+					container.addChild(new Spacer(1));
+					container.addChild(new Text(theme.fg("muted", "─── Diagnostics ───"), 0, 0));
+					container.addChild(new Text(theme.fg("dim", d.logs.slice(-10).join("\n").slice(-500)), 0, 0));
 				}
 
 				return container;

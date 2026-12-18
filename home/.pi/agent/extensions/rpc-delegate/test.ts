@@ -24,7 +24,7 @@ import {
 	MAX_AGENT_BODY_BYTES,
 	type AgentConfig,
 } from "./agents.ts";
-import { appendTelemetryRow, attemptFailed, codemodeConfig, newSessionId, resolveDelegation } from "./index.ts";
+import { appendTelemetryRow, attemptFailed, buildResultText, codemodeConfig, newSessionId, resolveDelegation } from "./index.ts";
 import {
 	buildSummary,
 	evaluateSuccess,
@@ -37,6 +37,7 @@ import {
 	statusOf,
 	totalDurationMs,
 	stopReasonFails,
+	stoppingRoute,
 	summaryForSnapshot,
 	type ArtifactEntry,
 	type CancelInput,
@@ -105,6 +106,7 @@ class FakeTransport implements TransportHandle {
 		return {
 			stderrTail: "",
 			assistantTextTail: "",
+			logs: [],
 			lastUsage: null,
 			uiAutoCancelled: 0,
 			fatalReason: null,
@@ -295,7 +297,7 @@ await ok("idle: BEGIN legal; KILL illegal (nothing to abort)", () => {
 	a.stop(); // abandoned actors would hold the loop with their deadline timers
 });
 
-await ok("idle: illegal BEGIN rejected (validator shared with the tool precheck)", () => {
+await ok("idle: illegal BEGIN fails loudly into error (validator shared with the tool precheck)", async () => {
 	const a = makeActor();
 	a.send({
 		type: "BEGIN",
@@ -314,8 +316,21 @@ await ok("idle: illegal BEGIN rejected (validator shared with the tool precheck)
 		artifactPaths: [],
 		launch: { pi: { command: "pi", args: [] }, parentPid: 1, sink: sinkFor(a), watchdogPath: "/w", stallGapMs: 180_000, heartbeatPath: null },
 	} as never);
-	assert.equal(a.getSnapshot().value, "idle");
+	await waitFor(a, (s) => isFinal(s), { timeout: 2000 });
+	assert.equal(a.getSnapshot().value, "error");
+	assert.equal(a.getSnapshot().context.outcome, "error");
 	assert.equal(a.getSnapshot().context.sessionId, "");
+	assert.match(a.getSnapshot().context.failureDetail!, /Illegal BEGIN: .*task is empty/);
+});
+
+await ok("machine bug: stoppingRoute separates outcome === null from generic error", () => {
+	assert.equal(stoppingRoute({ outcome: null, successVerdict: null }), "machine-bug");
+	assert.equal(stoppingRoute({ outcome: "error", successVerdict: null }), "error");
+	assert.equal(stoppingRoute({ outcome: "settled", successVerdict: false }), "error");
+	assert.equal(stoppingRoute({ outcome: "settled", successVerdict: true }), "success");
+	assert.equal(stoppingRoute({ outcome: "settled", successVerdict: null }), "error");
+	assert.equal(stoppingRoute({ outcome: "timeout", successVerdict: null }), "timeout");
+	assert.equal(stoppingRoute({ outcome: "aborted", successVerdict: null }), "aborted");
 });
 
 await ok("BEGIN stores params in context (launch stays out of the snapshot)", () => {
@@ -431,11 +446,12 @@ await ok("depthViolation: budget semantics (allowed iff depth < maxDepth — lin
 	assert.match(depthViolation(1, 1.5)!, /maxDepth must be an integer/);
 });
 
-await ok("depth gate: BEGIN at depth >= maxDepth dropped (a delegated child with a spent budget cannot delegate)", () => {
+await ok("depth gate: BEGIN at depth >= maxDepth fails loudly (a delegated child with a spent budget cannot delegate)", () => {
 	const a = makeActor();
 	begin(a, { depth: 1, maxDepth: 1 });
-	assert.equal(a.getSnapshot().value, "idle");
+	assert.equal(a.getSnapshot().value, "error");
 	assert.equal(a.getSnapshot().context.sessionId, "");
+	assert.match(a.getSnapshot().context.failureDetail!, /Illegal BEGIN: .*delegation depth exhausted/);
 	a.stop();
 });
 
@@ -1426,6 +1442,7 @@ function fakeDetails(): Parameters<typeof appendTelemetryRow>[0] {
 		summary: "",
 		assistantTextTail: "",
 		stderr: "",
+		logs: [],
 		toolCalls: 0,
 		codemodeUsed: false,
 		codemodeErrors: 0,
@@ -1495,6 +1512,22 @@ await ok("appendTelemetryRow: modelSource/agent + fallbackFrom note", () => {
 	assert.equal(rows[0].codemodeErrors, 0);
 	assert.equal(rows[1].codemodeUsed, null);
 	assert.equal(rows[1].codemodeErrors, null);
+});
+
+await ok("buildResultText: diagnostics ring surfaced on error, hidden on success", () => {
+	const err = buildResultText({
+		...fakeDetails(),
+		status: "error",
+		logs: ["PROTOCOL_FATAL: bad record", "stall: no protocol activity"],
+	});
+	assert.match(err, /### Diagnostics/);
+	assert.match(err, /PROTOCOL_FATAL: bad record/);
+	const okText = buildResultText({
+		...fakeDetails(),
+		status: "success",
+		logs: ["should stay hidden"],
+	});
+	assert.equal(okText.includes("### Diagnostics"), false);
 });
 
 await ok("attemptFailed: retries model failures/artifacts, not abort/timeout/spawn-enoent", () => {
