@@ -150,7 +150,12 @@ export function renderResult(result: any, { expanded }: { expanded?: boolean }, 
 				),
 			);
 		}
-		if (d.stderr) {
+		if (d.lastAssistantError && !d.summary.includes(d.lastAssistantError)) {
+			container.addChild(new Spacer(1));
+			container.addChild(new Text(theme.fg("muted", "─── Child error ───"), 0, 0));
+			container.addChild(new Text(theme.fg("error", capTail(d.lastAssistantError, RESULT_CAPS.stderr)), 0, 0));
+		}
+		if (d.stderr && !d.summary.includes(d.stderr.trim())) {
 			container.addChild(new Spacer(1));
 			container.addChild(new Text(theme.fg("muted", "─── Stderr tail ───"), 0, 0));
 			container.addChild(new Text(theme.fg("error", capTail(d.stderr, RESULT_CAPS.stderr)), 0, 0));

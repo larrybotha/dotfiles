@@ -389,5 +389,17 @@ await ok("no stall option → no stall detection (opt-in behavior unchanged)", a
 	h.transport.killHard();
 });
 
+await ok("auto_retry_end failure surfaces finalError verbatim as assistant error evidence", async () => {
+	const h = await startTransport("retry-failed");
+	await h.transport.sendCommand({ type: "prompt", message: "go" }, 2000);
+	await waitForEvent(h, "AGENT_SETTLED");
+	const msg = h.events.find((e) => e.type === "MESSAGE_END");
+	assert.ok(msg && msg.type === "MESSAGE_END");
+	assert.equal(msg.stopReason, "error");
+	assert.equal(msg.errorMessage, "529 overloaded: retries exhausted");
+	assert.ok(h.logs.some((l) => l.includes("auto_retry_end failed after 3 attempt(s): 529 overloaded: retries exhausted")));
+	h.transport.killHard();
+});
+
 console.log(`\n${passed} tests passed${failed > 0 ? `, ${failed} failed` : ""}`);
 if (failed > 0) process.exit(1);

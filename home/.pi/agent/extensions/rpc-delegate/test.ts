@@ -1421,6 +1421,7 @@ function fakeDetails(): Parameters<typeof appendTelemetryRow>[0] {
 		provider: "openai",
 		childPid: null,
 		childExit: null,
+		childExitSignal: null,
 		promptDisposition: "started",
 		stopReason: "stop",
 		lastAssistantError: null,
@@ -1527,6 +1528,78 @@ await ok("toDetails: single context + evidence projection; rejection nulls run f
 	assert.equal(rejected.failureDetail, "bad params");
 	assert.equal(rejected.failureClass, null);
 	assert.equal(rejected.agent, null);
+});
+
+await ok("failure propagation: child error/stderr/exit/signal verbatim in summary and result text", () => {
+	const ctx = {
+		...initialContext(),
+		task: "t",
+		childExit: 1,
+		childExitSignal: "SIGTERM",
+		failureDetail: "RPC child process died (exit 1, signal SIGTERM) — run lost",
+		lastAssistantError: "529 overloaded: provider gave up after 3 attempts",
+		transport: {
+			getEvidence: () => ({
+				stderrTail: "TypeError: cannot read properties of undefined\n    at child.js:10:5",
+				assistantTextTail: "",
+				logs: ["auto_retry_end failed after 3 attempt(s): 529 overloaded"],
+				lastRecordAt: 1,
+				openTools: 0,
+			}),
+		} as unknown as TransportHandle,
+	};
+	const d = toDetails("error", ctx);
+	assert.match(d.summary, /529 overloaded: provider gave up after 3 attempts/);
+	assert.match(d.summary, /TypeError: cannot read properties of undefined/);
+	assert.equal(d.failureDetail, d.summary);
+	const text = buildResultText(d);
+	assert.ok(text.includes("529 overloaded: provider gave up after 3 attempts"));
+	assert.ok(text.includes("TypeError: cannot read properties of undefined"));
+	assert.ok(text.includes("child exit: 1"));
+	assert.ok(text.includes("child signal: SIGTERM"));
+	assert.ok(text.includes("auto_retry_end failed after 3 attempt(s): 529 overloaded"));
+	// evidence already present in summary is not duplicated as a separate section
+	assert.equal(text.includes("### Stderr tail"), false);
+	assert.equal(text.includes("### Child error"), false);
+});
+
+await ok("failure propagation: generic early-termination reason gets stderr + exit verbatim", () => {
+	const ctx = {
+		...initialContext(),
+		task: "t",
+		promptDisposition: "started",
+		childExit: 2,
+		transport: {
+			getEvidence: () => ({
+				stderrTail: "Error: ENOENT opening required config.yml\n",
+				assistantTextTail: "",
+				logs: [],
+				lastRecordAt: 1,
+				openTools: 0,
+			}),
+		} as unknown as TransportHandle,
+	};
+	const d = toDetails("error", ctx);
+	assert.match(d.summary, /run failed: no agent run started/);
+	assert.match(d.summary, /Error: ENOENT opening required config\.yml/);
+	assert.match(d.summary, /Child exit: code 2/);
+	assert.match(buildResultText(d), /Child exit: code 2/);
+});
+
+await ok("failure propagation: non-zero child exit fact + legacy details unaffected on success", () => {
+	const d = toDetails("success", {
+		...initialContext(),
+		task: "t",
+		promptDisposition: "started",
+		runStartedSeen: true,
+		agentSettledSeen: true,
+		lastAssistantStopReason: "stop",
+		childExit: 0,
+	});
+	assert.equal(d.childExit, 0);
+	assert.equal(d.childExitSignal, null);
+	assert.equal(d.failureDetail, null);
+	assert.equal(buildResultText(d).includes("### Stderr tail"), false);
 });
 
 await ok("resultFacts + buildResultText: one fact list, consistent caps", () => {

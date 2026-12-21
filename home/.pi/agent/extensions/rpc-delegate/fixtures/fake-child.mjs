@@ -68,6 +68,12 @@ const handlers = {
 		}
 		reply(r, { data: { disposition: "started" } });
 		write({ type: "agent_start" });
+		if (MODE === "retry-failed") {
+			// model auto-retries exhausted: finalError is the only error surface
+			write({ type: "auto_retry_end", success: false, attempt: 3, finalError: "529 overloaded: retries exhausted" });
+			write({ type: "agent_settled" });
+			return;
+		}
 		if (MODE === "stall") {
 			// the base flow above already replied + agent_start — total silence
 			// from here (hung child: alive, pipe open, nothing written)

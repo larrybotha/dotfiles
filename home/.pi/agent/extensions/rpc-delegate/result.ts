@@ -25,6 +25,7 @@ export interface RpcDelegateDetails {
 	provider: string | null;
 	childPid: number | null;
 	childExit: number | null;
+	childExitSignal: string | null;
 	promptDisposition: string | null;
 	stopReason: string | null;
 	lastAssistantError: string | null;
@@ -104,6 +105,7 @@ export function toDetails(
 		provider: c.provider,
 		childPid: c.childPid,
 		childExit: c.childExit,
+		childExitSignal: c.childExitSignal,
 		promptDisposition: c.promptDisposition,
 		stopReason: c.lastAssistantStopReason,
 		lastAssistantError: c.lastAssistantError,
@@ -130,7 +132,35 @@ export function toDetails(
 		...(opts.rejected ? { rejected: opts.rejected } : {}),
 	};
 	d.failureClass = opts.rejected ? null : classifyFailure(d);
+	if (!opts.rejected && /^(error|timeout|aborted)$/.test(d.status)) {
+		d.summary = enrichFailureSummary(d);
+		if (d.failureDetail !== null || d.status === "error") d.failureDetail = d.summary;
+	}
 	return d;
+}
+
+/** Append concrete child evidence (assistant error, stderr tail, non-zero
+ *  exit/signal) to a failure summary verbatim when the base failure text does
+ *  not already contain it. Caps only via the existing stderr tail cap. */
+function enrichFailureSummary(d: RpcDelegateDetails): string {
+	let text = d.summary;
+	const append = (section: string, raw: string) => {
+		if (!raw.trim() || text.includes(raw.trim())) return;
+		text += `\n\n${section}:\n${raw}`;
+	};
+	if (d.lastAssistantError) append("Child error", d.lastAssistantError);
+	if (d.stderr) append("Child stderr", capTail(d.stderr, RESULT_CAPS.stderr));
+	const exitMissing =
+		d.childExit !== null &&
+		d.childExit !== 0 &&
+		!new RegExp(`\\bexit\\s+${d.childExit}\\b`).test(text);
+	if (exitMissing) {
+		const sig = d.childExitSignal ? `, signal ${d.childExitSignal}` : "";
+		text += `\n\nChild exit: code ${d.childExit}${sig}`;
+	} else if (d.childExitSignal && !text.includes(d.childExitSignal)) {
+		text += `\n\nChild exit: signal ${d.childExitSignal}`;
+	}
+	return text;
 }
 
 export const RESULT_CAPS = {
@@ -185,6 +215,7 @@ export function resultFacts(d: RpcDelegateDetails): ResultFact[] {
 	if (d.stallHit) add("run", "stall", "stall", "cancelled");
 	if (d.deadlineHit) add("run", "deadline", "deadline", "hit");
 	if (d.childExit !== null) add("run", "childExit", "child exit", String(d.childExit));
+	if (d.childExitSignal) add("run", "childExitSignal", "child signal", d.childExitSignal);
 	if (d.childModelId) add("run", "model", "model", d.childModelId);
 	if (d.provider) add("run", "provider", "provider", d.provider);
 
@@ -243,7 +274,11 @@ export function buildResultText(d: RpcDelegateDetails): string {
 		text += `\n\n### Usage\n\n${usageFacts.map((f) => `${f.label}: ${f.value}`).join(" · ")}`;
 	}
 
-	if (d.stderr) {
+	if (d.lastAssistantError && !d.summary.includes(d.lastAssistantError)) {
+		text += `\n\n### Child error\n\n\`\`\`\n${capTail(d.lastAssistantError, RESULT_CAPS.stderr)}\n\`\`\``;
+	}
+
+	if (d.stderr && !d.summary.includes(d.stderr.trim())) {
 		text += `\n\n### Stderr tail\n\n\`\`\`\n${capTail(d.stderr, RESULT_CAPS.stderr)}\n\`\`\``;
 	}
 

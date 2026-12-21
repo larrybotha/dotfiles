@@ -77,7 +77,6 @@ const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 /** Session event types with no supervisor-side effect — ignored, not counted as
  *  unknown (forward-compatibility). */
 const IGNORED_EVENT_TYPES = new Set([
-	"auto_retry_end",
 	"auto_retry_start",
 	"compaction_start",
 	"compaction_end",
@@ -595,6 +594,16 @@ export class RpcTransport implements TransportHandle {
 					toolName: str(r.toolName),
 					isError: r.isError === true,
 				});
+				return;
+			case "auto_retry_end":
+				if (r.success === false) {
+					const finalError = str(r.finalError) || "unknown error";
+					const attempt = typeof r.attempt === "number" ? r.attempt : "?";
+					this.log(`auto_retry_end failed after ${attempt} attempt(s): ${finalError}`);
+					// Final automatic retry failure is the child's terminal error
+					// surface — forward it as the assistant error evidence verbatim.
+					this.opts.sink({ type: "MESSAGE_END", stopReason: "error", errorMessage: finalError });
+				}
 				return;
 			case "extension_error":
 				this.log(
