@@ -168,6 +168,7 @@ casks=(
   "safari-technology-preview"
   "skim"
   "suspicious-package"
+  "tailscale-app"
   "the-unarchiver"
   "transmission"
   "virtualbox"
