@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.8.0",
+  "lastChangelogVersion": "1.10.0",
   "defaultThinkingLevel": "off",
   "defaultProvider": "opencode",
   "defaultModel": "deepseek-v4.1-flash",
