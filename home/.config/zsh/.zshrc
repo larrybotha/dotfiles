@@ -1,3 +1,11 @@
+# .zshrc is for configuration of interactive sessions
+#   - aliases
+#   - functions
+#   - exports
+#   - PS1/2 modifications
+#
+# It is run _after_ .zprofile, and when zsh is run within an active session
+
 # Homebrew completions
 # HOMEBREW_PREFIX is guaranteed to be set by .zshenv
 # It's available in all shell contexts (login, non-login, tmux, etc.)
