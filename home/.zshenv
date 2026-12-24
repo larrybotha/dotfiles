@@ -1,5 +1,10 @@
-# .zshenv - Environment setup for ALL zsh invocations
-# This file runs for login, non-login, interactive, and non-interactive shells
+# .zshenv is run before .zprofile at login
+# It runs for:
+#   - login shells
+#   - non-login shells
+#   - interactive shells, and
+#   - non-interactive shells
+#
 # Keep this file FAST - no expensive operations!
 
 # Initialize Homebrew FIRST
@@ -25,4 +30,4 @@ export VISUAL="$EDITOR"
 # when shell is in vi mode
 export KEYTIMEOUT=1
 
-# vim: set filetype=sh:
+# vim: set filetype=zsh:
