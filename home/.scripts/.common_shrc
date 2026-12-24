@@ -35,27 +35,18 @@ if type -p "atuin" >/dev/null; then
   fi
 fi
 
-# init starship
-if type -p "starship" &>/dev/null; then
-  if [ "${BASH_VERSION:-}" != "" ]; then
-    eval "$(starship init bash)"
-  elif [ "${ZSH_VERSION:-}" != "" ]; then
-    eval "$(starship init zsh)"
-  fi
-fi
-
-# init carapace
-if type -p "carapace" &>/dev/null; then
-  if [ "${ZSH_VERSION:-}" != "" ]; then
-    export CARAPACE_BRIDGES='zsh,fish,bash,inshellisense'
-    zstyle ':completion:*' format $'\e[2;37mCompleting %d\e[m'
-    source <(carapace _carapace)
-  fi
-fi
-
 # init nnn
 if type -p "nnn" >/dev/null; then
   source ~/.config/nnn/custom/.nnn
+fi
+
+# init orbstack
+if type -p "orb" >/dev/null; then
+  if [ "${ZSH_VERSION:-}" != "" ]; then
+    source ~/.orbstack/shell/init.zsh 2>/dev/null || :
+  elif [ "${BASH_VERSION:-}" != "" ]; then
+    source ~/.orbstack/shell/init.bash 2>/dev/null || :
+  fi
 fi
 
 # init docker
