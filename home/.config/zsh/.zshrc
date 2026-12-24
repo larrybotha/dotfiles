@@ -9,9 +9,6 @@ source ~/.scripts/.aliases
 source ~/.scripts/.functions
 source ~/.scripts/.prompt
 
-
-source "$HOME/.scripts/.common_shrc"
-
 cursor_mode() {
     # See https://ttssh2.osdn.jp/manual/4/en/usage/tips/vim.html for cursor shapes
     cursor_block='\e[2 q'
