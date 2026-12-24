@@ -1,6 +1,3 @@
-# use vi mode
-set -o vi
-
 # Start tmux when shell starts
 #
 # This starts tmux in a way that ensures that when tmux is exited, it won't kill
