@@ -16,13 +16,15 @@ if type tmux >/dev/null; then
 
   [[ ! $TERM =~ screen ]] && # 1
     [ "${TMUX:-}" = "" ] &&       # 2
-    [[ "$parent" != *herdr* ]] && # 3
-    tmux                          # 4
+    [ "${REX_APP:-}" = "" ] &&    # 3
+    [[ "$parent" != *herdr* ]] && # 4
+    tmux                          # 5
 
   # 1 - ensure we're not running in a GNU Screen terminal multiplexer
-  # 2 - ensure the $TMUX env var is empty - i.e. no current tmux session
-  # 3 - ensure herdr is not the parent - i.e. do not start tmux inside herdr
-  # 4 - start a tmux session
+  # 2 - ensure the $REX_APP env var is empty - i.e. do not open tmux in Rex
+  # 3 - ensure the $TMUX env var is empty - i.e. no current tmux session
+  # 4 - ensure herdr is not the parent - i.e. do not start tmux inside herdr
+  # 5 - start a tmux session
 fi
 
 # init atuin
