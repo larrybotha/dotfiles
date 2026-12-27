@@ -66,6 +66,8 @@ export function appendTelemetryRow(
 			archetype: meta.archetype,
 			modelSource: meta.modelSource,
 			agent: meta.agent,
+			persistSession: d.persistSession,
+			childSessionFileExists: d.childSessionFileExists,
 			provider: d.provider ?? null,
 			model: d.childModelId ?? null,
 			stopReason: d.stopReason ?? null,

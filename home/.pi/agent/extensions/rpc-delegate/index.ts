@@ -1,7 +1,8 @@
 /**
  * RPC-delegate extension — state-machine-enforced RPC supervision.
  *
- * Delegate a task to an ephemeral child pi (`pi --mode rpc --no-session`)
+ * Delegate a task to an ephemeral child pi (`pi --mode rpc --no-session`
+ * by default; `persistSession: true` keeps the child's JSONL session)
  * supervised through the raw JSONL RPC protocol: mid-flight evidence (tool
  * activity, final assistant text), honest outcomes from the event stream
  * (agent_settled ≠ success — the final assistant stopReason decides), and
@@ -19,9 +20,11 @@
  * - index.ts (this file) — registers rpc_delegate_task, wires the real
  *   services around the machine, builds results from the snapshot.
  *
- * One child per call — `--no-session` (in-memory, never resumable), so
- * `agent_settled` attribution is unambiguous. No monitor/attach: debugging
- * is the bounded evidence in the result + optional session HTML export.
+ * One child per call, so `agent_settled` attribution is unambiguous.
+ * `--no-session` by default (in-memory, never resumable); `persistSession:
+ * true` saves the child JSONL in the dedicated delegate session directory
+ * (never auto-deleted). No monitor/attach: debugging is the bounded evidence
+ * in the result.
  * Deadline/abort outcomes DO collect artifacts (explicit policy — partial
  * work is evidence).
  */
@@ -215,7 +218,7 @@ export default function (pi: ExtensionAPI) {
 		name: "rpc_delegate_task",
 		label: "RPC Delegate",
 		exposure: "deferred",
-		namespace: { name: "rpc-delegate", description: "Delegate a task to an ephemeral child pi over RPC" },
+		namespace: { name: "rpc-delegate", description: "Delegate a task to a supervised child pi over RPC (ephemeral by default; optional persisted session)" },
 		description: TOOL_DESCRIPTION,
 		parameters: toolParameters(agentParamDescription),
 
@@ -234,6 +237,7 @@ export default function (pi: ExtensionAPI) {
 				agentPrompt,
 				archetype,
 				artifactPolicy = "stopReason",
+				persistSession = false,
 			} = params;
 
 			const workingDir = taskCwd ?? ctx.cwd;
@@ -373,6 +377,7 @@ export default function (pi: ExtensionAPI) {
 				type: "BEGIN",
 				startedAtMs: startTime,
 				sessionId,
+				persistSession,
 				task,
 				agentPrompt: resolved.agentPrompt,
 				provider: attempt.provider,

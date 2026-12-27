@@ -2,6 +2,7 @@
  * Wired machine services — real IO around the machine (machine.ts ships typed
  * stubs; test.ts wires controlled stubs).
  */
+import * as fs from "node:fs";
 import { fromPromise } from "xstate";
 import { collectArtifacts } from "./collector.ts";
 import {
@@ -89,15 +90,24 @@ async function runSpawnService(input: SpawnInput, signal: AbortSignal): Promise<
 	return { pid: transport.childPid() ?? -1, transport };
 }
 
+/** Parse the get_state handshake payload; an empty sessionFile is treated as
+ *  absent (pi may report a nominal path for an unwritten session). */
+export function parseHandshakeState(data: unknown): HandshakeOutput {
+	const rec = isRec(data) ? data : {};
+	const model = isRec(rec.model) ? rec.model : null;
+	const sessionFile =
+		typeof rec.sessionFile === "string" && rec.sessionFile.trim() !== "" ? rec.sessionFile : null;
+	return {
+		sessionId: typeof rec.sessionId === "string" ? rec.sessionId : null,
+		sessionFile,
+		modelId: model && typeof model.id === "string" ? model.id : null,
+	};
+}
+
 async function runHandshakeService(input: HandshakeInput): Promise<HandshakeOutput> {
 	const r = await input.transport.sendCommand({ type: "get_state" }, HANDSHAKE_TIMEOUT_MS);
 	if (!r.success) throw new Error(`get_state rejected: ${r.error ?? "unknown error"}`);
-	const data = isRec(r.data) ? r.data : {};
-	const model = isRec(data.model) ? data.model : null;
-	return {
-		sessionId: typeof data.sessionId === "string" ? data.sessionId : null,
-		modelId: model && typeof model.id === "string" ? model.id : null,
-	};
+	return parseHandshakeState(r.data);
 }
 
 async function runPromptService(input: PromptInput): Promise<PromptOutput> {
@@ -143,13 +153,19 @@ async function runCancelService(input: CancelInput): Promise<CancelOutput> {
 	return { exitCode: await shutdownTail(t) };
 }
 
-async function runStopService(input: StopInput): Promise<StopOutput> {
-	const t = input.transport;
+/** Availability check after shutdown: the path from get_state is only a
+ *  locator until pi flushes the transcript. Null when no path was reported. */
+export function sessionFileExists(file: string | null): boolean | null {
+	return file ? fs.existsSync(file) : null;
+}
+
+async function stopChild(t: TransportHandle | null): Promise<{
+	exitCode: number | null;
+	usage: SessionStatsData | null;
+}> {
 	if (!t) return { exitCode: null, usage: null };
 	if (!t.alive()) return { exitCode: t.exitCode(), usage: null };
 	// Best-effort session stats (cost/usage evidence) before shutdown.
-	// Note: export_html cannot export a --no-session child (in-memory
-	// session) — no session export on any outcome, by protocol limitation.
 	let usage: SessionStatsData | null = null;
 	try {
 		const r = await t.sendCommand({ type: "get_session_stats" }, STATS_TIMEOUT_MS);
@@ -158,6 +174,11 @@ async function runStopService(input: StopInput): Promise<StopOutput> {
 		/* best-effort */
 	}
 	return { exitCode: await shutdownTail(t), usage };
+}
+
+export async function runStopService(input: StopInput): Promise<StopOutput> {
+	const result = await stopChild(input.transport);
+	return { ...result, childSessionFileExists: sessionFileExists(input.sessionFile) };
 }
 
 export const wiredMachine = rpcMachine.provide({

@@ -35,7 +35,7 @@
  *   cancelling (ladder: clear_queue → abort → stdin close → TERM pg → KILL)
  *           ──CANCEL_DONE──> collecting
  *   collecting (artifact read, once) ──COLLECT_DONE──> stopping
- *   stopping (stats/export best-effort → orderly shutdown → TERM pg → KILL)
+ *   stopping (stats best-effort → orderly shutdown → TERM pg → KILL → session-file check)
  *           ──CHILD_EXIT──> success | error | timeout | aborted
  *   spawn-fail: error directly — no collect (nothing ran), wired spawn
  *   service self-cleans.
@@ -131,6 +131,9 @@ export interface TransportHandle {
 export interface RequestSpec {
 	/** Delegation id (also passed as the child's --name). */
 	sessionId: string;
+	/** Persist the child's session JSONL into the dedicated delegate session
+	 *  dir (instead of --no-session). Default false. */
+	persistSession: boolean;
 	task: string;
 	agentPrompt: string | null;
 	provider: string | null;
@@ -161,8 +164,12 @@ export interface RpcContext extends RequestSpec {
 	childExit: number | null;
 	childExitSignal: string | null;
 
-	/** Child identity from the get_state handshake. */
+	/** Child identity from the get_state handshake. childSessionFile is the
+	 *  handshake-reported locator; childSessionFileExists is verified after
+	 *  shutdown (null until then / when no path). */
 	childSessionId: string | null;
+	childSessionFile: string | null;
+	childSessionFileExists: boolean | null;
 	childModelId: string | null;
 
 	// Run evidence (small scalars/counts/rings only)
@@ -258,6 +265,7 @@ export interface HandshakeInput {
 }
 export interface HandshakeOutput {
 	sessionId: string | null;
+	sessionFile: string | null;
 	modelId: string | null;
 }
 
@@ -288,10 +296,12 @@ export interface CancelOutput {
 export interface StopInput {
 	transport: TransportHandle | null;
 	sessionId: string;
+	sessionFile: string | null;
 }
 export interface StopOutput {
 	exitCode: number | null;
 	usage: SessionStatsData | null;
+	childSessionFileExists: boolean | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -311,6 +321,7 @@ export function isCollected(a: ArtifactEntry): boolean {
 export function initialContext(): RpcContext {
 	return {
 		sessionId: "",
+		persistSession: false,
 		task: "",
 		agentPrompt: null,
 		provider: null,
@@ -328,6 +339,8 @@ export function initialContext(): RpcContext {
 		childExit: null,
 		childExitSignal: null,
 		childSessionId: null,
+		childSessionFile: null,
+		childSessionFileExists: null,
 		childModelId: null,
 		promptDisposition: null,
 		runStartedSeen: false,
@@ -726,8 +739,9 @@ export const rpcMachine = setup({
 			if (!("error" in event)) return {};
 			return { failureDetail: `Failed to spawn RPC child: ${errMsg(event)}` };
 		}),
-		recordHandshake: onOutput<HandshakeOutput>((out) => ({
+		recordHandshake: onOutput<HandshakeOutput>((out, c) => ({
 			childSessionId: out.sessionId,
+			childSessionFile: c.persistSession ? out.sessionFile : null,
 			childModelId: out.modelId,
 		})),
 		markHandshakeError: assign(({ event }) => ({
@@ -835,6 +849,7 @@ export const rpcMachine = setup({
 		recordStop: onOutput<StopOutput>((out, c) => ({
 			childExit: out.exitCode ?? c.childExit,
 			usage: out.usage ?? null,
+			childSessionFileExists: out.childSessionFileExists ?? null,
 		})),
 		// Terminal entry stamp — whole-delegation duration (BEGIN → terminal)
 		// includes the collect + stop ladders; guarded (finals entered once).
@@ -965,6 +980,7 @@ export const rpcMachine = setup({
 				input: ({ context }) => ({
 					transport: context.transport,
 					sessionId: context.sessionId,
+					sessionFile: context.childSessionFile,
 				}),
 				onDone: stopRouteList(true),
 				// Defensive: a stopService rejection routes the same finals by the
@@ -974,7 +990,7 @@ export const rpcMachine = setup({
 			on: {
 				// The exit usually beats stopService's bounded wait: record the
 				// evidence, but let stopService's onDone do the final routing —
-				// its output carries usage + session export. A wedged service is
+				// its output carries usage + the session-file check. A wedged service is
 				// bounded (wait → TERM → KILL), so no route-on-exit fallback.
 				CHILD_DEAD: { actions: "markChildDead" },
 			},

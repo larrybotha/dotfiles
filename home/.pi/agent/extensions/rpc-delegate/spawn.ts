@@ -49,6 +49,20 @@ export function writeAgentPromptFile(sessionId: string, prompt: string): string 
 	return p;
 }
 
+/** Dedicated directory for persisted child transcripts — isolated from the
+ *  user's normal pi session store (never mixed into `/resume`). Opt-in only;
+ *  the extension never deletes these files. Override for tests/ops. */
+export function delegateSessionDir(): string {
+	const override = process.env.RPC_DELEGATE_SESSION_DIR?.trim();
+	return override || path.join(os.homedir(), ".pi", "agent", "rpc-delegate-sessions");
+}
+
+export function ensureDelegateSessionDir(): string {
+	const dir = delegateSessionDir();
+	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	return dir;
+}
+
 export function childArgs(input: {
 	sessionId: string;
 	provider: string | null;
@@ -56,11 +70,19 @@ export function childArgs(input: {
 	tools: string[] | null;
 	extensions: string[] | null;
 	agentPrompt: string | null;
+	persistSession: boolean;
 }): string[] {
 	// Spawn flags: --no-extensions disables discovery while explicit
-	// --extension paths still load; --no-session is one-shot; --name tags
-	// the child for debugging; provider/model are pinned when supplied.
-	const args = ["--mode", "rpc", "--no-session", "--no-extensions", "--name", input.sessionId];
+	// --extension paths still load; --no-session is the ephemeral default,
+	// while persistSession opts into a saved JSONL session in the dedicated
+	// directory; --name tags the child for debugging; provider/model are
+	// pinned when supplied.
+	const args = ["--mode", "rpc", "--no-extensions", "--name", input.sessionId];
+	if (input.persistSession) {
+		args.push("--session-dir", ensureDelegateSessionDir());
+	} else {
+		args.push("--no-session");
+	}
 	if (input.provider && input.model) {
 		args.push("--provider", input.provider, "--model", input.model);
 	} else if (input.model) {

@@ -19,7 +19,13 @@ import {
 export interface RpcDelegateDetails {
 	status: DelegateStatus;
 	sessionId: string;
+	/** Whether the caller requested a persisted child session JSONL. */
+	persistSession: boolean;
 	childSessionId: string | null;
+	/** Handshake-reported session path (dedicated delegate session dir). */
+	childSessionFile: string | null;
+	/** Verified after child shutdown; null when no path / not checked. */
+	childSessionFileExists: boolean | null;
 	childModelId: string | null;
 	/** Child provider as resolved (call-pinned or registry). */
 	provider: string | null;
@@ -100,7 +106,10 @@ export function toDetails(
 	const d: RpcDelegateDetails = {
 		status: statusOf(stateName),
 		sessionId: c.sessionId,
+		persistSession: c.persistSession,
 		childSessionId: c.childSessionId,
+		childSessionFile: c.childSessionFile,
+		childSessionFileExists: c.childSessionFileExists,
 		childModelId: c.childModelId,
 		provider: c.provider,
 		childPid: c.childPid,
@@ -216,6 +225,12 @@ export function resultFacts(d: RpcDelegateDetails): ResultFact[] {
 	if (d.deadlineHit) add("run", "deadline", "deadline", "hit");
 	if (d.childExit !== null) add("run", "childExit", "child exit", String(d.childExit));
 	if (d.childExitSignal) add("run", "childExitSignal", "child signal", d.childExitSignal);
+	if (d.childSessionFile) {
+		const suffix = d.childSessionFileExists === false ? " (not written)" : "";
+		add("run", "sessionFile", "session file", `${d.childSessionFile}${suffix}`);
+	} else if (d.persistSession) {
+		add("run", "sessionFile", "session file", "unavailable (requested)");
+	}
 	if (d.childModelId) add("run", "model", "model", d.childModelId);
 	if (d.provider) add("run", "provider", "provider", d.provider);
 

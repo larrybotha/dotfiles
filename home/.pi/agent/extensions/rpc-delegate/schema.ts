@@ -14,7 +14,7 @@ export const STALL_GAP_MS = 180_000;
 export const STATUS_UPDATE_MS = 5000;
 
 export const TOOL_DESCRIPTION = [
-	"Delegate a task to an ephemeral child pi supervised through the raw RPC protocol.",
+	"Delegate a task to a child pi supervised through the raw RPC protocol (ephemeral --no-session by default; persistSession saves its JSONL in a dedicated dir, never auto-deleted).",
 	"Streaming evidence (tool activity, final assistant text) and honest outcomes (agent_settled ≠ success — the final stopReason decides).",
 	"Stall detection cancels a silent child (no protocol activity for 180s with no child tool open) — timeout is a hard-cap backstop, not the expected duration; the call returns as soon as the child settles.",
 	"Results are read from declared artifact files; deadline/abort outcomes still collect partial artifacts.",
@@ -28,6 +28,12 @@ export function toolParameters(agentParamDescription: string) {
 		agent: Type.Optional(Type.String({ description: agentParamDescription })),
 		cwd: Type.Optional(
 			Type.String({ description: "Working directory (defaults to current session cwd)" }),
+		),
+		persistSession: Type.Optional(
+			Type.Boolean({
+				description:
+					"Persist the child's session JSONL in ~/.pi/agent/rpc-delegate-sessions (override RPC_DELEGATE_SESSION_DIR) instead of spawning with --no-session. Default false (ephemeral). Opt-in stores the full task/tool transcript; the extension never deletes these files. Result reports childSessionFile from get_state and childSessionFileExists verified at shutdown.",
+			}),
 		),
 		timeout: Type.Optional(
 			Type.Number({

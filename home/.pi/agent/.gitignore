@@ -1,4 +1,5 @@
 sessions/
+rpc-delegate-sessions/
 npm/
 trust.json
 /pi-typesafe/
