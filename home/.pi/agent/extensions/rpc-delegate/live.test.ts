@@ -10,9 +10,9 @@
  *    started, stopReason stop, artifact content exact, session stats,
  *    duration evidence (run + total, machine-stamped).
  * 2. deadline — sleep past a short timeout; timeout, ladder terminates the
- *    child, session exported (failure-ish outcome) to an HTML file.
+ *    child.
  * 3. abort — KILL mid-run (the tool's ctx.signal path); aborted, ladder
- *    terminates, no export (user cancelled — by design).
+ *    terminates (user cancelled — by design).
  * 4. provider/model — explicit --provider/--model flag assembly live.
  * 5. big prompt — ~100 KB task through stdin backpressure (pipe capacity
  *    64 KB); success, reply intact.
@@ -28,6 +28,9 @@
  * 9. depth gate — a child at depth 1 (ceiling 1) gains rpc_delegate_task
  *    via -e …/rpc-delegate/index.ts, and its own delegation call is
  *    rejected in-tool (monotone budget: a child can never raise it).
+ * 10. registry agent body reaches the child system prompt.
+ * 11. persistSession writes a non-empty JSONL under the dedicated session dir
+ *    and reports childSessionFileExists after shutdown.
  *
  * The extension tool itself (rpc_delegate_task) runs the same wired machine
  * in-process — this script exercises the same wiring without a pi host.
@@ -62,6 +65,9 @@ interface RunResult {
 	runDurationMs: number | null;
 	totalDurationMs: number | null;
 	childExitSignal: string | null;
+	persistSession: boolean;
+	childSessionFile: string | null;
+	childSessionFileExists: boolean | null;
 }
 
 async function run(input: {
@@ -79,6 +85,7 @@ async function run(input: {
 	maxDepth?: number;
 	/** Stall gap override (default 180s) — small gaps prove suppression live. */
 	stallMs?: number;
+	persistSession?: boolean;
 }): Promise<RunResult> {
 	const sessionId = `live-check-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 	const a = createActor(wiredMachine);
@@ -88,6 +95,7 @@ async function run(input: {
 	a.send({
 		type: "BEGIN",
 		sessionId,
+		persistSession: input.persistSession ?? false,
 		task: input.task,
 		agentPrompt: input.agentPrompt ?? null,
 		provider: input.provider ?? null,
@@ -137,6 +145,9 @@ async function run(input: {
 		runDurationMs: runDurationMs(c),
 		totalDurationMs: totalDurationMs(c),
 		childExitSignal: c.childExitSignal,
+		persistSession: c.persistSession,
+		childSessionFile: c.childSessionFile,
+		childSessionFileExists: c.childSessionFileExists,
 	};
 }
 
@@ -174,6 +185,7 @@ if (process.argv.includes("--orphan-victim")) {
 	a.send({
 		type: "BEGIN",
 		sessionId,
+		persistSession: false,
 		task: "Immediately run the bash tool with the command: sleep 137. This is mandatory: do not reply, do not stop, and do nothing else until it completes.",
 		agentPrompt: null,
 		provider: null,
@@ -413,6 +425,40 @@ check(
 	`tail: ${JSON.stringify(regRun.assistantTextTail.slice(0, 160))}`,
 );
 fs.rmSync(regDir, { recursive: true, force: true });
+
+console.log("== live check 11: persistSession writes JSONL to dedicated session dir ==");
+const liveSessionDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-live-sessions-"));
+const prevSessionDir = process.env.RPC_DELEGATE_SESSION_DIR;
+process.env.RPC_DELEGATE_SESSION_DIR = liveSessionDir;
+let persistedRun: RunResult;
+try {
+	persistedRun = await run({
+		task: "Reply with exactly the single word PERSISTED and stop.",
+		persistSession: true,
+		timeoutSecs: 120,
+	});
+} finally {
+	if (prevSessionDir === undefined) delete process.env.RPC_DELEGATE_SESSION_DIR;
+	else process.env.RPC_DELEGATE_SESSION_DIR = prevSessionDir;
+}
+console.log(
+	`  status=${persistedRun.status} sessionFile=${persistedRun.childSessionFile} exists=${persistedRun.childSessionFileExists}`,
+);
+check("persisted child succeeds", persistedRun.status === "success", `got ${persistedRun.status} (${persistedRun.failureDetail ?? ""})`);
+check(
+	"persisted child reports a sessionFile under the dedicated dir",
+	!!persistedRun.childSessionFile && persistedRun.childSessionFile.startsWith(liveSessionDir),
+	`path: ${JSON.stringify(persistedRun.childSessionFile)}`,
+);
+check(
+	"sessionFile exists after shutdown and contains JSONL",
+	persistedRun.childSessionFileExists === true &&
+		!!persistedRun.childSessionFile &&
+		fs.existsSync(persistedRun.childSessionFile) &&
+		fs.readFileSync(persistedRun.childSessionFile, "utf8").trim().split("\n").length > 0,
+	`exists=${persistedRun.childSessionFileExists}`,
+);
+fs.rmSync(liveSessionDir, { recursive: true, force: true });
 
 // --- cleanup -----------------------------------------------------------------
 

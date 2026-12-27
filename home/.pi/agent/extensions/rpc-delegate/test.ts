@@ -26,6 +26,8 @@ import {
 } from "./agents.ts";
 import { appendTelemetryRow, attemptFailed, buildResultText, codemodeWarning, newSessionId, RE_DELEGATE_GUIDANCE, RESULT_CAPS, resultFacts, resolveDelegation, toDetails } from "./index.ts";
 import { collectArtifacts } from "./collector.ts";
+import { childArgs, delegateSessionDir, ensureDelegateSessionDir } from "./spawn.ts";
+import { parseHandshakeState, runStopService, sessionFileExists } from "./services.ts";
 import {
 	buildSummary,
 	evaluateSuccess,
@@ -58,6 +60,13 @@ import {
 	type TransportEvidence,
 	type TransportHandle,
 } from "./machine.ts";
+
+const tmpRoots: string[] = [];
+function agentTmpDir(): string {
+	const d = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-agents-test-"));
+	tmpRoots.push(d);
+	return d;
+}
 
 // ---------------------------------------------------------------------------
 // Controllable stubs
@@ -157,7 +166,7 @@ function makeStubs(
 			(async () => ({ pid: 4242, transport })),
 		handshakeNext:
 			over.handshake ??
-			(async () => ({ sessionId: "child-session-1", modelId: "fake/model" })),
+			(async () => ({ sessionId: "child-session-1", sessionFile: null, modelId: "fake/model" })),
 		promptNext: over.prompt ?? (async () => ({ disposition: "started" })),
 		collectNext:
 			over.collect ??
@@ -169,7 +178,7 @@ function makeStubs(
 				})) as ArtifactEntry[],
 			})),
 		cancelNext: over.cancel ?? (async () => ({ exitCode: 137 })),
-		stopNext: over.stop ?? (async () => ({ exitCode: 0, usage: null })),
+		stopNext: over.stop ?? (async () => ({ exitCode: 0, usage: null, childSessionFileExists: null })),
 	};
 }
 
@@ -230,6 +239,7 @@ function begin(a: A, overrides: Record<string, unknown> = {}) {
 	a.send({
 		type: "BEGIN",
 		sessionId: "rpc-delegate-1-abcd",
+		persistSession: false,
 		task: "Write results to out.txt",
 		agentPrompt: null,
 		provider: null,
@@ -299,6 +309,7 @@ await ok("idle: illegal BEGIN fails loudly into error (validator shared with the
 	a.send({
 		type: "BEGIN",
 		sessionId: "s",
+		persistSession: false,
 		task: "   ",
 		agentPrompt: null,
 		provider: null,
@@ -335,6 +346,7 @@ await ok("BEGIN stores params in context (launch stays out of the snapshot)", ()
 	begin(a);
 	const c = a.getSnapshot().context;
 	assert.equal(c.sessionId, "rpc-delegate-1-abcd");
+	assert.equal(c.persistSession, false);
 	assert.equal(c.task, "Write results to out.txt");
 	assert.equal(c.timeoutSecs, 300);
 	assert.deepEqual(c.artifactPaths, ["out.txt"]);
@@ -344,6 +356,121 @@ await ok("BEGIN stores params in context (launch stays out of the snapshot)", ()
 	assert.equal(c.maxDepth, 1);
 	assert.deepEqual(Object.keys(initialContext()).includes("launch"), false);
 	a.stop(); // abandoned actors would hold the loop with their deadline timers
+});
+
+await ok("childArgs: --no-session default; persistSession uses dedicated --session-dir", () => {
+	const base = {
+		sessionId: "s",
+		provider: null,
+		model: null,
+		tools: null,
+		extensions: null,
+		agentPrompt: null,
+	};
+	const prev = process.env.RPC_DELEGATE_SESSION_DIR;
+	const dir = agentTmpDir();
+	try {
+		process.env.RPC_DELEGATE_SESSION_DIR = dir;
+		assert.equal(delegateSessionDir(), dir);
+		const ephemeral = childArgs({ ...base, persistSession: false });
+		assert.ok(ephemeral.includes("--no-session"));
+		assert.equal(ephemeral.includes("--session-dir"), false);
+		const persisted = childArgs({ ...base, persistSession: true });
+		assert.equal(persisted.includes("--no-session"), false);
+		const i = persisted.indexOf("--session-dir");
+		assert.notEqual(i, -1);
+		assert.equal(persisted[i + 1], dir);
+		assert.equal(fs.statSync(dir).isDirectory(), true);
+		assert.equal(ensureDelegateSessionDir(), dir);
+	} finally {
+		if (prev === undefined) delete process.env.RPC_DELEGATE_SESSION_DIR;
+		else process.env.RPC_DELEGATE_SESSION_DIR = prev;
+	}
+});
+
+await ok("parseHandshakeState: sessionFile string accepted; empty/non-string/absent -> null", () => {
+	assert.equal(parseHandshakeState({ sessionFile: "/tmp/x.jsonl" }).sessionFile, "/tmp/x.jsonl");
+	assert.equal(parseHandshakeState({ sessionFile: "" }).sessionFile, null);
+	assert.equal(parseHandshakeState({ sessionFile: "   " }).sessionFile, null);
+	assert.equal(parseHandshakeState({ sessionFile: 42 }).sessionFile, null);
+	assert.equal(parseHandshakeState({}).sessionFile, null);
+	assert.equal(parseHandshakeState(null).sessionFile, null);
+});
+
+await ok("sessionFileExists + runStopService: null path -> null; existing/missing -> bool", async () => {
+	const dir = agentTmpDir();
+	const file = path.join(dir, "child.jsonl");
+	assert.equal(sessionFileExists(null), null);
+	assert.equal(sessionFileExists(file), false);
+	fs.writeFileSync(file, "{}");
+	assert.equal(sessionFileExists(file), true);
+	const t = new FakeTransport();
+	assert.equal((await runStopService({ transport: t, sessionId: "s", sessionFile: file })).childSessionFileExists, true);
+	assert.equal((await runStopService({ transport: t, sessionId: "s", sessionFile: null })).childSessionFileExists, null);
+	assert.equal(
+		(await runStopService({ transport: t, sessionId: "s", sessionFile: path.join(dir, "missing.jsonl") }))
+			.childSessionFileExists,
+		false,
+	);
+});
+
+await ok("persistSession + child sessionFile flow through spawn/context/details", async () => {
+	const stub = makeStubs({
+		handshake: async () => ({
+			sessionId: "child-session-1",
+			sessionFile: "/tmp/child-session.jsonl",
+			modelId: "fake/model",
+		}),
+		stop: async () => ({ exitCode: 0, usage: null, childSessionFileExists: true }),
+	});
+	const a = makeActor(stub);
+	begin(a, { persistSession: true });
+	await waitFor(a, (s) => s.matches("running"), { timeout: 2000 });
+	assert.equal(stub.spawnInputs[0]!.persistSession, true);
+	assert.equal(a.getSnapshot().context.childSessionFile, "/tmp/child-session.jsonl");
+	assert.equal(a.getSnapshot().context.childSessionFileExists, null);
+	a.send({ type: "AGENT_START" });
+	a.send({ type: "AGENT_SETTLED" });
+	await waitFor(a, (s) => isFinal(s), { timeout: 2000 });
+	const c = a.getSnapshot().context;
+	assert.equal(stub.stopInputs[0]!.sessionFile, "/tmp/child-session.jsonl");
+	const d = toDetails("success", c);
+	assert.equal(d.persistSession, true);
+	assert.equal(d.childSessionFile, "/tmp/child-session.jsonl");
+	assert.equal(d.childSessionFileExists, true);
+	assert.ok(
+		resultFacts(d).some(
+			(f) => f.group === "run" && f.key === "sessionFile" && f.value === "/tmp/child-session.jsonl",
+		),
+	);
+});
+
+await ok("session persistence facts: not-written label + unavailable warning", () => {
+	const missing = toDetails("success", {
+		...initialContext(),
+		persistSession: true,
+		childSessionFile: "/tmp/none.jsonl",
+		childSessionFileExists: false,
+	});
+	assert.ok(
+		resultFacts(missing).some(
+			(f) => f.key === "sessionFile" && f.value === "/tmp/none.jsonl (not written)",
+		),
+	);
+	const absent = toDetails("error", {
+		...initialContext(),
+		persistSession: true,
+		childSessionFile: null,
+		childSessionFileExists: null,
+	});
+	assert.ok(
+		resultFacts(absent).some(
+			(f) => f.key === "sessionFile" && f.value === "unavailable (requested)",
+		),
+	);
+	// ephemeral: no sessionFile fact
+	const ephemeral = toDetails("success", initialContext());
+	assert.equal(resultFacts(ephemeral).some((f) => f.key === "sessionFile"), false);
 });
 
 await ok("duration evidence: happy path stamps begin/run-start/run-end/ended in order (run ≤ total)", async () => {
@@ -568,6 +695,8 @@ await ok("settled run → success; evidence parity across all service inputs", a
 	assert.equal(a.getSnapshot().value, "success");
 	const c = a.getSnapshot().context;
 	assert.equal(c.childSessionId, "child-session-1");
+	assert.equal(c.childSessionFile, null);
+	assert.equal(c.childSessionFileExists, null);
 	assert.equal(c.childModelId, "fake/model");
 	assert.equal(c.promptDisposition, "started");
 	assert.equal(c.lastAssistantStopReason, "stop");
@@ -590,7 +719,7 @@ await ok("settled run → success; evidence parity across all service inputs", a
 	assert.equal(stub.collectInputs[0]!.workingDir, "/tmp/work");
 	assert.equal(stub.collectInputs[0]!.startedAt, c.beginAt);
 	assert.notEqual(stub.collectInputs[0]!.startedAt, null);
-	// stop input: usage best-effort (no session export — protocol limitation)
+	// stop input: usage best-effort (no session export — extension only collects stats)
 	assert.equal(stub.stopInputs.length, 1);
 	assert.equal(c.usage, null);
 });
@@ -823,7 +952,7 @@ await ok("CHILD_DEAD during handshaking → collecting (error); collect runs", a
 	assert.match(c.failureDetail!, /child process died/);
 	assert.equal(c.childExitSignal, "SIGKILL");
 	assert.equal(c.collected, true);
-	gate.resolve({ sessionId: null, modelId: null }); // dropped
+	gate.resolve({ sessionId: null, sessionFile: null, modelId: null }); // dropped
 });
 
 await ok("CHILD_DEAD during prompting → collecting (error)", async () => {
@@ -889,11 +1018,15 @@ await ok("CHILD_DEAD during stopping → exit recorded; stopService output route
 	a.send({ type: "AGENT_SETTLED" });
 	await waitFor(a, (s) => s.matches("stopping"), { timeout: 2000 });
 	// exit usually beats stopService's bounded wait: evidence recorded, no
-	// routing — stopService's onDone carries usage + export
+	// routing — stopService's onDone carries usage + session-file check
 	a.send({ type: "CHILD_DEAD", code: 0, signal: null });
 	assert.equal(a.getSnapshot().value, "stopping");
 	assert.equal(a.getSnapshot().context.childExit, 0);
-	gate.resolve({ exitCode: 0, usage: { tokens: { totalTokens: 7 }, cost: 0.001 } });
+	gate.resolve({
+		exitCode: 0,
+		usage: { tokens: { totalTokens: 7 }, cost: 0.001 },
+		childSessionFileExists: null,
+	});
 	await waitFor(a, (s) => isFinal(s), { timeout: 2000 });
 	assert.equal(a.getSnapshot().value, "success");
 	assert.equal(a.getSnapshot().context.usage?.tokens?.totalTokens, 7);
@@ -1106,7 +1239,8 @@ await ok("stopService output recorded: usage (best-effort stop output)", async (
 		stop: async () => ({
 			exitCode: 0,
 			usage: { tokens: { totalTokens: 1234 }, cost: 0.05 },
-	}),
+			childSessionFileExists: null,
+		}),
 	});
 	const a = await drive(stub);
 	assert.equal(a.getSnapshot().value, "success");
@@ -1159,12 +1293,6 @@ await ok("terminal states are final: begin/kill/lifecycle events dropped", async
 
 // --- agent registry ---------------------------------------------------------------
 
-const tmpRoots: string[] = [];
-function agentTmpDir(): string {
-	const d = fs.mkdtempSync(path.join(os.tmpdir(), "rpc-agents-test-"));
-	tmpRoots.push(d);
-	return d;
-}
 function writeAgentFile(dir: string, file: string, content: string): void {
 	fs.writeFileSync(path.join(dir, file), content, "utf8");
 }
@@ -1416,7 +1544,10 @@ function fakeDetails(): Parameters<typeof appendTelemetryRow>[0] {
 	return {
 		status: "success",
 		sessionId: "rpc-delegate-x",
+		persistSession: false,
 		childSessionId: null,
+		childSessionFile: null,
+		childSessionFileExists: null,
 		childModelId: "gpt-child",
 		provider: "openai",
 		childPid: null,
@@ -1486,10 +1617,25 @@ await ok("appendTelemetryRow: one row shape + null mask + bounded note", () => {
 	}
 	assert.equal(rows[0].modelSource, "registry");
 	assert.equal(rows[0].agent, "scout");
+	assert.equal(rows[0].persistSession, false);
+	assert.equal(rows[0].childSessionFileExists, null);
 	assert.equal(rows[1].modelSource, null);
 	assert.equal(rows[1].agent, null);
 	assert.equal(rows[1].artifactOk, null); // rejected row null-masked via blank details
 	assert.equal(rows[2].modelSource, "pinned");
+	appendTelemetryRow(
+		{
+			...fakeDetails(),
+			persistSession: true,
+			childSessionFile: "/tmp/child.jsonl",
+			childSessionFileExists: true,
+		},
+		{ ...meta, modelSource: "pinned", agent: null },
+		log,
+	);
+	const persistedRow = JSON.parse(fs.readFileSync(log, "utf8").trim().split("\n").at(-1)!);
+	assert.equal(persistedRow.persistSession, true);
+	assert.equal(persistedRow.childSessionFileExists, true);
 });
 
 await ok("toDetails: single context + evidence projection; rejection nulls run facts", () => {
