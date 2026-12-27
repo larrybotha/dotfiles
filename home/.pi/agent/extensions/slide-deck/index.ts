@@ -206,9 +206,12 @@ function refreshStatus() {
 	uiCtx.ui.setStatus("slide-deck", theme ? theme.fg("dim", text) : text);
 }
 
-/** Set the active actor, wiring the live-status subscription. */
+/** Set the active actor, stopping the previous one and wiring the live-status subscription. */
 function setActor(a: Actor<typeof wiredMachine>) {
+	const old = actor;
 	unsubscribeActor?.unsubscribe();
+	unsubscribeActor = null;
+	if (old && old !== a) old.stop();
 	unsubscribeActor = a.subscribe(() => refreshStatus());
 	actor = a;
 	refreshStatus();
@@ -228,6 +231,22 @@ function createSlideDeckActor(
 		snapshot: "snapshot" in opts ? (opts.snapshot as never) : undefined,
 		...viz.option(),
 	});
+	// XState stores restore failures on the snapshot (status "error") and
+	// throws them asynchronously from start(); surface them synchronously so
+	// restoreActor can fall back to a fresh actor.
+	const restored = a.getSnapshot() as unknown as {
+		status?: string;
+		error?: unknown;
+		context?: { limits?: { maxValidateAttempts?: unknown } };
+	};
+	if (restored.status === "error") {
+		throw restored.error instanceof Error
+			? restored.error
+			: new Error(String(restored.error ?? "invalid snapshot"));
+	}
+	if (!Number.isInteger(restored.context?.limits?.maxValidateAttempts)) {
+		throw new Error("snapshot context missing limits");
+	}
 	a.start();
 	setActor(a);
 	return a;
@@ -270,6 +289,26 @@ function withToolLock<T>(fn: () => Promise<T>): Promise<T> {
 	return next;
 }
 
+/**
+ * Swap in an actor restored from a persisted snapshot, or a fresh one when
+ * the snapshot is absent/incompatible (old session shape, unknown state).
+ * Stopping the previous actor happens in setActor — single swap path.
+ */
+function restoreActor(snapshot: unknown) {
+	if (snapshot !== undefined) {
+		try {
+			createSlideDeckActor({ snapshot });
+			return;
+		} catch (e) {
+			log(
+				"WARN",
+				`snapshot restore failed (${e instanceof Error ? e.message : String(e)}); starting fresh`,
+			);
+		}
+	}
+	freshActor();
+}
+
 /** Restore deck state from the last slide-deck tool result on this branch. */
 function reconstructState(ctx: {
 	sessionManager: { getBranch: () => Array<any> };
@@ -282,13 +321,11 @@ function reconstructState(ctx: {
 		const details = msg.details as SlideDeckDetails | undefined;
 		const snap = details?.snapshot as PersistedSnapshot | undefined;
 		if (snap?.context) {
-			createSlideDeckActor({ snapshot: details!.snapshot });
+			restoreActor(details!.snapshot);
 			return;
 		}
 	}
-	actor = null;
-	unsubscribeActor?.unsubscribe();
-	unsubscribeActor = null;
+	restoreActor(undefined);
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +337,7 @@ const viz = makeViz({ name: "slide-deck", preferredPort: INSPECT_PORT });
 /** Attach mid-session: re-create the actor from its persisted snapshot with inspect wired. */
 async function attachInspector(): Promise<VizResult> {
 	const r = await viz.enable({ open: true });
-	if (r.ok) createSlideDeckActor({ snapshot: getActor().getPersistedSnapshot() });
+	if (r.ok) restoreActor(getActor().getPersistedSnapshot());
 	return r;
 }
 
@@ -592,7 +629,6 @@ function resolveDeckPath(
 
 const SUBCOMMANDS: { value: string; description: string }[] = [
 	{ value: "status", description: "show deck workflow state" },
-	{ value: "reset", description: "clear deck state" },
 	{ value: "footer", description: "toggle live footer status line" },
 	{ value: "viz", description: "attach the Stately inspector (live visualisation)" },
 ];
@@ -940,7 +976,20 @@ export default function (pi: ExtensionAPI) {
 						{ timeout: SETTLE_TIMEOUT_MS },
 					);
 					settled = stateValue();
-				} catch {
+				} catch (e) {
+					const msg = e instanceof Error ? e.message : String(e);
+					if (!msg.startsWith("Timeout")) {
+						// Actor was replaced/stopped (e.g. branch switch mid-build)
+						return {
+							content: text(
+								`Build cancelled: ${msg}.\n${statusLine(getActor().getSnapshot().context)}`,
+							),
+							details: detailsFor("build", {
+								file: basename(content.outPath),
+								error: msg,
+							}),
+						};
+					}
 					// Pipeline still in flight (first dependency install can be
 					// slow) — honest state, the machine keeps running
 					return {
@@ -1067,7 +1116,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.registerCommand("slidedeck", {
 		description:
-			"Slide-deck workflow: status | reset | footer (live status line) | viz (live machine visualisation)",
+			"Slide-deck workflow: status | footer (live status line) | viz (live machine visualisation)",
 		handler: async (args, ctx) => {
 			const sub = args.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
 			if (sub === "footer") {
@@ -1076,14 +1125,8 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify(`Footer status ${statusEnabled ? "on" : "off"}`, "info");
 				return;
 			}
-			if (sub === "reset") {
-				getActor().send({ type: "RESET" });
-				sessionStats.resets++;
-				ctx.ui.notify("Deck state cleared", "info");
-				return;
-			}
 			if (sub === "viz") {
-				const r = await attachInspector();
+				const r = await withToolLock(() => attachInspector());
 				ctx.ui.notify(
 					r.ok
 						? `Inspector: http://localhost:${r.port}`
