@@ -1,9 +1,9 @@
 # rpc-delegate
 
 Delegate a task to a supervised child pi over the raw JSONL RPC protocol —
-for hosts that can spawn `pi` directly. Children are ephemeral by default;
-`persistSession: true` saves the child's session JSONL in a dedicated
-directory (see Session persistence below).
+for hosts that can spawn `pi` directly. Children persist their session JSONL
+in a dedicated directory by default; set `persistSession: false` to spawn
+ephemeral `--no-session` children (see Session persistence below).
 
 The parameter schema (defaults, pairing rules, per-param guidance) lives once
 in `toolParameters` (`schema.ts`) — the descriptions callers see at
@@ -63,14 +63,14 @@ the watchdog on orphan/not-settled paths.
 
 ### Session persistence
 
-Default `persistSession: false` spawns `pi --mode rpc --no-session` (in-memory,
-never resumable). Set `persistSession: true` to spawn with `--session-dir`
-pointing at `~/.pi/agent/rpc-delegate-sessions` (override with
-`RPC_DELEGATE_SESSION_DIR`), isolated from pi's normal session store so child
-transcripts never mix into `/resume`. Opt-in stores the full task, appended
-system prompt, tool calls/results and assistant transcript on disk; the
-extension never deletes these files — retention and cleanup belong to the
-caller. Manual inspection/resume uses that directory explicitly (e.g.
+Default `persistSession: true` spawns with `--session-dir` pointing at
+`~/.pi/agent/rpc-delegate-sessions` (override with `RPC_DELEGATE_SESSION_DIR`),
+isolated from pi's normal session store so child transcripts never mix into
+`/resume`. Persisted sessions store the full task, appended system prompt, tool
+calls/results and assistant transcript on disk; the extension never deletes
+these files — retention and cleanup belong to the caller. Set
+`persistSession: false` to spawn `pi --mode rpc --no-session` (in-memory, never
+resumable). Manual inspection/resume uses that directory explicitly (e.g.
 `pi --session-dir ~/.pi/agent/rpc-delegate-sessions --resume`); resumability is
 not controlled by this tool.
 
