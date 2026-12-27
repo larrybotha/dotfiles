@@ -18,8 +18,8 @@ single `BEGIN_BUILD` — not as model-driven steps:
 - **Judgment (model-owned, via legal events):** slide wording, nav
   structure, category tags, which sources to cite
 - **IO (executors):** `build.mjs` (template copy + injection, stdin
-  JSON), `validate.sh` (html5lib validator), browser open (tool-side,
-  gated on `done`)
+  JSON), `validate.py` (html5lib validator via `uv`), browser open
+  (tool-side, gated on `done`)
 
 **Invoked services, not two-phase events:** the two-phase pattern
 (`BEGIN_X → executor → X_DONE`) exists for model-driven IO; this pipeline
@@ -68,8 +68,8 @@ Pipeline failures carry a cause — **deck** (the content failed validation)
 or **infra** (missing validator runtime, template IO; the content was never
 checked):
 
-- validate.sh exit codes: `0` valid, `3` invalid deck, `2` infra
-  (missing validator runtime/uv failures and unexpected codes map to 2)
+- validator exit codes: `0` valid, `3` invalid deck, `2` infra
+  (template/usage; uv/dependency failures exit other codes and map to infra)
 - machine: deck failures record the errors, bump the attempt count
   (capped per deck; a successful validation resets the count, `slide_deck_reset` clears it), land in `fixing`; infra
   failures record the errors but burn no attempt — retry is legal
@@ -128,23 +128,25 @@ the `slide_deck_build` tool description:
 
 ## Executor contracts
 
-`executors/` (override dir with `SLIDE_DECK_EXEC_DIR`):
+`executors/` (override dir with `SLIDE_DECK_EXEC_DIR`; custom dirs must be a
+sibling layout with `../templates/sidebar-deck.html`, and `validate.py` must
+be a `uv`-runnable PEP 723 script):
 
 - `build.mjs` — JSON on stdin `{title, subtitle, navHtml, slidesHtml,
   outPath}` → one-line JSON on stdout `{ok, outPath}` (or `{ok:false, error}`).
   Template anchors (stable contract): `DECK_TITLE` / `DECK_SUBTITLE`
   placeholders, `<div class="nav-list" id="navList">`,
-  `<div class="main" id="mainContent">`. Template path defaults to
-  `../templates/sidebar-deck.html` relative to the script (override:
-  `SLIDE_DECK_TEMPLATE`)
-- `validate.sh OUTPUT.html` — exit `0` valid, `3` invalid deck (readable
-  `✗` errors on stdout), `2` infra. Runs `uv run --script validate.py`;
-  uv caches the declared dependencies (no image build)
+  `<div class="main" id="mainContent">`. Template path fixed at
+  `../templates/sidebar-deck.html` relative to the script
+- `validate.py OUTPUT.html` — exit `0` valid, `3` invalid deck (readable
+  `✗` errors on stdout), `2` infra. Invoked as
+  `uv run --quiet --script validate.py OUTPUT.html`; uv caches the declared
+  dependencies (no image build). Template path for the tag whitelist is
+  fixed relative to the script
 - `validate.py` (PEP 723 inline deps: beautifulsoup4 + html5lib) — parser
   mirrors browser DOM construction; checks above; data-slide values compare
   against slide ids through the `slide-` prefix (the template's own
-  `goToSlide` convention). Template path defaults relative to the script
-  (`SLIDE_DECK_TEMPLATE_PATH` overrides) for the tag whitelist
+  `goToSlide` convention)
 
 ## Env vars
 
@@ -154,8 +156,6 @@ the `slide_deck_build` tool description:
 | `SLIDE_DECK_SCRIPT_TIMEOUT_MS`      | 300000             | Per-executor timeout            |
 | `SLIDE_DECK_SETTLE_TIMEOUT_MS`      | 2×script + 60s     | Whole-pipeline settle timeout   |
 | `SLIDE_DECK_EXEC_DIR`               | `executors/`       | Executor dir (swappable)        |
-| `SLIDE_DECK_TEMPLATE`               | `templates/sidebar-deck.html` | Build's template |
-| `SLIDE_DECK_TEMPLATE_PATH` | `templates/sidebar-deck.html` | Validator template |
 | `SLIDE_DECK_INSPECT_PORT`           | 8083               | Stately inspector port          |
 | `SLIDE_DECK_INSPECT`                | —                  | Attach inspector at session start |
 | `SLIDE_DECK_FOOTER`                 | —                  | `1` enables the footer line     |

@@ -11,8 +11,8 @@
  * Contract: exit 0 on both shapes (failure is data); parse/IO problems are
  * reported as ok:false, never a crash.
  *
- * Template resolved relative to this script (executors/../templates/),
- * overridable with SLIDE_DECK_TEMPLATE. Template anchors (stable contract):
+ * Template resolved relative to this script (executors/../templates/).
+ * Template anchors (stable contract):
  *   DECK_TITLE / DECK_SUBTITLE placeholders  — replaced everywhere
  *   <div class="nav-list" id="navList">      — navHtml inserted after
  *   <div class="main" id="mainContent">       — slidesHtml inserted after
@@ -44,9 +44,7 @@ try {
 		out({ ok: false, error: "build.mjs: missing title/subtitle/navHtml/slidesHtml/outPath" });
 		process.exit(0);
 	}
-	const templatePath = resolve(
-		process.env.SLIDE_DECK_TEMPLATE ?? resolve(here, "..", "templates", "sidebar-deck.html"),
-	);
+	const templatePath = resolve(here, "..", "templates", "sidebar-deck.html");
 
 	let template;
 	try {

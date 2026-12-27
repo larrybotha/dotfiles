@@ -18,7 +18,7 @@
  *
  * Executors ship with this extension (executors/) — a swappable
  * implementation detail like web-search's backend: point
- * SLIDE_DECK_EXEC_DIR at a dir with build.mjs + validate.sh honoring the
+ * SLIDE_DECK_EXEC_DIR at a dir with build.mjs + validate.py honoring the
  * same contracts; machine and tools untouched.
  *
  * Tool-result `details` carries the machine snapshot, so deck state follows
@@ -99,7 +99,7 @@ const EXEC_DIR = resolve(
 	process.env.SLIDE_DECK_EXEC_DIR ?? join(EXT_DIR, "executors"),
 );
 const BUILD_SCRIPT = join(EXEC_DIR, "build.mjs");
-const VALIDATE_SCRIPT = join(EXEC_DIR, "validate.sh");
+const VALIDATE_SCRIPT = join(EXEC_DIR, "validate.py");
 const DECKS_DIR = join(EXT_DIR, "decks");
 
 const LOG_DIR =
@@ -372,7 +372,7 @@ function runBuildExecutor(
 }
 
 /**
- * Run validate.sh. Exit contract: 0 valid, 3 invalid deck, else infra.
+ * Run validate.py via uv. Exit contract: 0 valid, 3 invalid deck, else infra.
  * Never rejects; rejections of the validate service carry cause.
  */
 function runValidateExecutor(
@@ -383,8 +383,8 @@ function runValidateExecutor(
 > {
 	return new Promise((resolve_) => {
 		execFile(
-			"bash",
-			[VALIDATE_SCRIPT, outPath],
+			"uv",
+			["run", "--quiet", "--script", VALIDATE_SCRIPT, outPath],
 			{ timeout: SCRIPT_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
 			(err, stdout, stderr) => {
 				const code =
@@ -411,11 +411,15 @@ function runValidateExecutor(
 					});
 					return;
 				}
+				const detail =
+					code < 0 && err?.message
+						? err.message
+						: `validator exited ${code}`;
 				resolve_({
 					ok: false,
 					errors: errorLines(
 						[stderr, stdout].filter(Boolean).join("\n"),
-						`validate.sh exited ${code} (infra)`,
+						`${detail} (infra)`,
 					),
 					cause: "infra",
 				});
@@ -427,7 +431,7 @@ function runValidateExecutor(
 // Wire the machine's service slots to the executors (machine.ts ships typed
 // stubs only — this is the one place they are provided). Exported so the
 // live end-to-end harness drives the real wiring (build.mjs + native
-// validate.sh) without a pi instance.
+// validate.py via uv) without a pi instance.
 export const wiredMachine = slideDeckMachine.provide({
 	actors: {
 		buildService: fromPromise<BuildServiceOutput, BuildServiceInput>(

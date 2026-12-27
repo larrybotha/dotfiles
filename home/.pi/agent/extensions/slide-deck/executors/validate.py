@@ -37,9 +37,8 @@ import sys
 
 from bs4 import BeautifulSoup
 
-TEMPLATE_PATH = os.environ.get(
-    "SLIDE_DECK_TEMPLATE_PATH",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates", "sidebar-deck.html"),
+TEMPLATE_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "templates", "sidebar-deck.html"
 )
 
 
@@ -66,6 +65,9 @@ def validate(path: str) -> bool:
     except UnicodeDecodeError as e:
         print(f"✗ Deck file is not valid UTF-8: {e}")
         sys.exit(3)
+    except OSError as e:
+        print(f"Error: cannot read deck {path}: {e} (infra — the deck was NOT checked)")
+        sys.exit(2)
 
     try:
         template_tags = load_template_tags()

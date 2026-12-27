@@ -196,7 +196,7 @@ await ok("validation infra failure -> fixing: attempt NOT bumped, retry legal", 
 		validate: async () => {
 			calls++;
 			if (calls === 1) {
-				throw { errors: ["docker run exited 127 (infra)"], cause: "infra" };
+				throw { errors: ["validator exited 2 (infra)"], cause: "infra" };
 			}
 			return { slideCount: 1, message: "All checks passed (1 slides)" };
 		},
