@@ -1,7 +1,9 @@
 # rpc-delegate
 
-Delegate a task to a supervised, ephemeral child pi over the raw JSONL RPC
-protocol — for hosts that can spawn `pi` directly.
+Delegate a task to a supervised child pi over the raw JSONL RPC protocol —
+for hosts that can spawn `pi` directly. Children are ephemeral by default;
+`persistSession: true` saves the child's session JSONL in a dedicated
+directory (see Session persistence below).
 
 The parameter schema (defaults, pairing rules, per-param guidance) lives once
 in `toolParameters` (`schema.ts`) — the descriptions callers see at
@@ -58,6 +60,30 @@ at load (stale until `/reload`); per-call resolution reads the directory fresh
 and is authoritative. The resolved prompt is delivered via
 a 0600 temp file (`--append-system-prompt <path>`), removed on settle and by
 the watchdog on orphan/not-settled paths.
+
+### Session persistence
+
+Default `persistSession: false` spawns `pi --mode rpc --no-session` (in-memory,
+never resumable). Set `persistSession: true` to spawn with `--session-dir`
+pointing at `~/.pi/agent/rpc-delegate-sessions` (override with
+`RPC_DELEGATE_SESSION_DIR`), isolated from pi's normal session store so child
+transcripts never mix into `/resume`. Opt-in stores the full task, appended
+system prompt, tool calls/results and assistant transcript on disk; the
+extension never deletes these files — retention and cleanup belong to the
+caller. Manual inspection/resume uses that directory explicitly (e.g.
+`pi --session-dir ~/.pi/agent/rpc-delegate-sessions --resume`); resumability is
+not controlled by this tool.
+
+The handshake `get_state.sessionFile` is surfaced as `childSessionFile` in
+result details and the run facts (`session file`). That path is a locator, not
+a guarantee: pi writes the JSONL lazily, so early failure may report a path
+that does not exist. After child shutdown the stop service verifies existence
+and reports `childSessionFileExists` (run fact labels a missing file `(not
+written)`; a requested session with no handshake path shows `unavailable
+(requested)`). `get_session_stats` usage/cost works for both modes. Persistent
+children can be exported manually to HTML with `pi --export <childSessionFile>
+[output.html]` (the extension itself only collects stats; `--no-session`
+children cannot be exported — protocol limitation).
 
 ### Depth budget
 
@@ -145,4 +171,6 @@ and the routing policy assets.
 - **Raw RPC pipe + immediate stdin EOF kills a child mid-turn** — keep stdin
   open (the extension's transport never closes stdin early).
 - **`get_session_stats` works on `--no-session` children** — usage/cost
-  evidence (`tokens.totalTokens`, falling back to `tokens.total`).
+  evidence (`tokens.totalTokens`, falling back to `tokens.total`); persistent
+  children also report `sessionFile` in `get_state` (the file is written lazily
+  on first turn, so existence is verified at shutdown).
