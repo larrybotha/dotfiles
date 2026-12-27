@@ -25,6 +25,8 @@
  *     ok                          validating -> done (attempts reset, opens tool-side)
  *     fail cause "deck"           validating -> fixing (errors, attempt +1)
  *     fail cause "infra"          validating -> fixing (attempt untouched)
+ *   CANCEL {reason}               building|validating -> fixing (errors set,
+ *                                 context preserved; in-flight service stopped)
  *   RESET                         any -> authoring (context cleared; in-flight
  *                                 services are stopped by state exit, late
  *                                 results have no handler and are dropped)
@@ -97,6 +99,7 @@ export interface ValidateServiceFailure {
 
 export type SlideDeckEvent =
   | ({ type: "BEGIN_BUILD" } & DeckContent)
+  | { type: "CANCEL"; reason: string }
   | { type: "RESET" };
 
 export function initialContext(limits: SlideDeckLimits): SlideDeckContext {
@@ -114,12 +117,6 @@ export function initialContext(limits: SlideDeckLimits): SlideDeckContext {
 // Pure validators — shared by guards and the tool precheck (single source
 // of truth; readable reasons surface directly in tool rejections)
 // ---------------------------------------------------------------------------
-
-/** Count slide divs in submitted HTML (cheap sanity; the authoritative 1:1 nav↔slide check is the validate service). */
-export function countSlides(slidesHtml: string): number {
-  const m = slidesHtml.match(/<div[^>]*class="[^"]*\bslide\b[^"]*"/g);
-  return m ? m.length : 0;
-}
 
 export function buildViolation(
   ctx: SlideDeckContext,
@@ -266,6 +263,10 @@ export const slideDeckMachine = setup({
             : context.validateAttempts,
       };
     }),
+    pipelineAborted: assign(({ event }) => {
+      if (event.type !== "CANCEL") return {};
+      return { errors: [event.reason] };
+    }),
     resetContext: assign(({ context }) => initialContext(context.limits)),
   },
 }).createMachine({
@@ -305,6 +306,7 @@ export const slideDeckMachine = setup({
       // RESET wins over the in-flight build: exiting the state stops the
       // invoked service; a late result has no handler in authoring and is dropped.
       on: {
+        CANCEL: { target: "fixing", actions: "pipelineAborted" },
         RESET: { target: "authoring", actions: "resetContext" },
       },
     },
@@ -323,6 +325,7 @@ export const slideDeckMachine = setup({
         onError: { target: "fixing", actions: "validateFailed" },
       },
       on: {
+        CANCEL: { target: "fixing", actions: "pipelineAborted" },
         RESET: { target: "authoring", actions: "resetContext" },
       },
     },

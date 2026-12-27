@@ -13,7 +13,6 @@ import {
 	buildViolation,
 	type BuildServiceInput,
 	type BuildServiceOutput,
-	countSlides,
 	initialContext,
 	type SlideDeckContext,
 	slideDeckMachine,
@@ -144,7 +143,6 @@ await ok("happy path: BEGIN_BUILD -> building -> validating -> done; services re
 	assert.deepEqual(ctx.errors, []);
 	assert.equal(ctx.validateAttempts, 0);
 	assert.equal(ctx.deck?.slideCount, 1);
-	assert.equal(countSlides(CONTENT.slidesHtml), 1);
 });
 
 await ok("BEGIN_BUILD from fresh authoring runs the pipeline", async () => {
@@ -297,6 +295,64 @@ await ok("BEGIN_BUILD illegal while building/validating (in-flight pipeline)", a
 	await waitFor(a, (s) => s.matches("validating"));
 	assert.equal(a.getSnapshot().can(beginBuild()), false);
 	await waitFor(a, (s) => s.matches("done"));
+});
+
+await ok("CANCEL during building lands in fixing: context preserved, attempts untouched", async () => {
+	let release: () => void = () => {};
+	const gate = new Promise<void>((r) => (release = r));
+	const stubs = makeStubs({
+		build: async () => {
+			await gate;
+			return { outPath: OUT };
+		},
+	});
+	const a = makeActor(stubs);
+	a.send(beginBuild());
+	await waitFor(a, (s) => s.matches("building"));
+	a.send({ type: "CANCEL", reason: "pipeline timed out (infra)" });
+	assert.equal(a.getSnapshot().value, "fixing");
+	const ctx = a.getSnapshot().context;
+	assert.deepEqual(ctx.errors, ["pipeline timed out (infra)"]);
+	assert.equal(ctx.deck?.title, CONTENT.title);
+	assert.equal(ctx.outPath, OUT);
+	assert.equal(ctx.validateAttempts, 0);
+	// in-flight build resolves late — ignored
+	release();
+	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(a.getSnapshot().value, "fixing");
+	assert.equal(stubs.validateInputs.length, 0);
+	// retry legal from fixing
+	a.send(beginBuild());
+	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
+	assert.equal(a.getSnapshot().value, "done");
+});
+
+await ok("CANCEL during validating lands in fixing; CANCEL ignored outside in-flight states", async () => {
+	let release: () => void = () => {};
+	const gate = new Promise<void>((r) => (release = r));
+	const stubs = makeStubs({
+		validate: async (input) => {
+			await gate;
+			return { slideCount: 1, message: "ok" };
+		},
+	});
+	const a = makeActor(stubs);
+	// CANCEL in authoring is ignored
+	a.send({ type: "CANCEL", reason: "nope" });
+	assert.equal(a.getSnapshot().value, "authoring");
+	assert.deepEqual(a.getSnapshot().context.errors, []);
+	a.send(beginBuild());
+	await waitFor(a, (s) => s.matches("validating"));
+	a.send({ type: "CANCEL", reason: "pipeline timed out (infra)" });
+	assert.equal(a.getSnapshot().value, "fixing");
+	assert.deepEqual(a.getSnapshot().context.errors, ["pipeline timed out (infra)"]);
+	release();
+	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(a.getSnapshot().value, "fixing");
+	// CANCEL in fixing is ignored
+	a.send({ type: "CANCEL", reason: "again" });
+	assert.equal(a.getSnapshot().value, "fixing");
+	assert.deepEqual(a.getSnapshot().context.errors, ["pipeline timed out (infra)"]);
 });
 
 await ok("RESET during validating wins; late validate result is dropped, done not resurrected", async () => {

@@ -51,7 +51,6 @@ import {
 	type BuildServiceInput,
 	type BuildServiceOutput,
 	buildViolation,
-	countSlides,
 	type DeckContent,
 	initialContext,
 	type SlideDeckContext,
@@ -132,7 +131,9 @@ type SlideDeckDetails = {
 	file?: string;
 	rejected?: string;
 	error?: string;
-	snapshot: unknown;
+	/** True for in-progress tool updates (not persisted as a result). */
+	partial?: boolean;
+	snapshot?: unknown;
 };
 
 // ---------------------------------------------------------------------------
@@ -317,12 +318,13 @@ function errorLines(stderr: string, fallback: string): string[] {
  */
 function runBuildExecutor(
 	content: DeckContent,
+	signal?: AbortSignal,
 ): Promise<{ ok: boolean; outPath: string; error: string | null }> {
 	return new Promise((resolve_) => {
 		const child = execFile(
 			"node",
 			[BUILD_SCRIPT],
-			{ timeout: SCRIPT_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
+			{ timeout: SCRIPT_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, signal },
 			(_err, stdout, stderr) => {
 				let parsed: any;
 				try {
@@ -361,6 +363,7 @@ function runBuildExecutor(
  */
 function runValidateExecutor(
 	outPath: string,
+	signal?: AbortSignal,
 ): Promise<
 	| { ok: true; message: string; slideCount: number }
 	| { ok: false; errors: string[]; cause: ValidateServiceFailure["cause"] }
@@ -369,7 +372,7 @@ function runValidateExecutor(
 		execFile(
 			"uv",
 			["run", "--quiet", "--script", VALIDATE_SCRIPT, outPath],
-			{ timeout: SCRIPT_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
+			{ timeout: SCRIPT_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, signal },
 			(err, stdout, stderr) => {
 				const code =
 					err === null
@@ -419,12 +422,12 @@ function runValidateExecutor(
 export const wiredMachine = slideDeckMachine.provide({
 	actors: {
 		buildService: fromPromise<BuildServiceOutput, BuildServiceInput>(
-			async ({ input }) => {
-				log(
-					"INFO",
-					`build: "${input.title}" -> ${input.outPath} (${countSlides(input.slidesHtml)} slides)`,
-				);
-				const r = await runBuildExecutor(input);
+			async ({ input, signal }) => {
+				log("INFO", `build: "${input.title}" -> ${input.outPath}`);
+				const r = await runBuildExecutor(input, signal);
+				if (signal?.aborted) {
+					throw { errors: ["pipeline cancelled"], cause: "infra" } satisfies ValidateServiceFailure;
+				}
 				if (!r.ok) {
 					log("ERROR", `build failed (infra): ${r.error?.split("\n")[0]}`);
 					throw { errors: [r.error ?? "build failed"], cause: "infra" } satisfies ValidateServiceFailure;
@@ -434,9 +437,12 @@ export const wiredMachine = slideDeckMachine.provide({
 			},
 		),
 		validateService: fromPromise<ValidateServiceOutput, ValidateServiceInput>(
-			async ({ input }) => {
+			async ({ input, signal }) => {
 				log("INFO", `validate: ${input.outPath} (html5lib validator)`);
-				const r = await runValidateExecutor(input.outPath);
+				const r = await runValidateExecutor(input.outPath, signal);
+				if (signal?.aborted) {
+					throw { errors: ["pipeline cancelled"], cause: "infra" } satisfies ValidateServiceFailure;
+				}
 				if (!r.ok) {
 					log(
 						"ERROR",
@@ -495,7 +501,7 @@ function statusLine(ctx: SlideDeckContext): string {
 	];
 	if (ctx.deck)
 		parts.push(
-			`Deck: "${ctx.deck.title}" (${ctx.deck.slideCount} slides) -> ${ctx.outPath ?? "?"}.`,
+			`Deck: "${ctx.deck.title}"${ctx.deck.slideCount > 0 ? ` (${ctx.deck.slideCount} slides)` : ""} -> ${ctx.outPath ?? "?"}.`,
 		);
 	parts.push(
 		`Failed validations: ${ctx.validateAttempts}/${ctx.limits.maxValidateAttempts}. Builds: ${ctx.builds.length}${ctx.builds.length > 0 ? ` (last: ${ctx.builds[ctx.builds.length - 1]})` : ""}.`,
@@ -634,7 +640,7 @@ export default function (pi: ExtensionAPI) {
 			),
 		}),
 
-		async execute(_toolCallId, params, _signal, onUpdate) {
+		async execute(_toolCallId, params, signal, onUpdate) {
 			return withToolLock(async () => {
 				const snap = getActor().getSnapshot();
 				const deckPath = resolveDeckPath(params.outPath, params.title);
@@ -679,33 +685,43 @@ export default function (pi: ExtensionAPI) {
 					};
 				}
 
-				getActor().send({ type: "BEGIN_BUILD", ...content });
-				log(
-					"INFO",
-					`build: "${content.title}" -> ${content.outPath} (${countSlides(content.slidesHtml)} slides)`,
-				);
+				const a = getActor();
+				a.send({ type: "BEGIN_BUILD", ...content });
+				const cancelOnAbort = () => {
+					if (a.getSnapshot().matches("building") || a.getSnapshot().matches("validating")) {
+						a.send({ type: "CANCEL", reason: "aborted by user" });
+					}
+				};
+				signal?.addEventListener("abort", cancelOnAbort, { once: true });
+				if (signal?.aborted) cancelOnAbort();
 				onUpdate?.({
 					content: text(
-						`Building "${content.title}" — copying template + injecting ${countSlides(content.slidesHtml)} slides…`,
+						`Building "${content.title}" — copying template + injecting slides…`,
 					),
-					details: detailsFor("build", { file: basename(content.outPath) }),
+					details: {
+						action: "build",
+						state: stateValue(),
+						file: basename(content.outPath),
+						partial: true,
+					} satisfies SlideDeckDetails,
 				});
 
 				let settled: string;
 				try {
 					await waitFor(
-						getActor(),
+						a,
 						(s) => s.matches("done") || s.matches("fixing"),
-						{ timeout: SETTLE_TIMEOUT_MS },
+						{ timeout: SETTLE_TIMEOUT_MS, signal },
 					);
 					settled = stateValue();
 				} catch (e) {
 					const msg = e instanceof Error ? e.message : String(e);
 					if (!msg.startsWith("Timeout")) {
-						// Actor was replaced/stopped (e.g. branch switch mid-build)
+						// Aborted or actor replaced/stopped (e.g. branch switch mid-build)
+						const snapNow = a.getSnapshot();
 						return {
 							content: text(
-								`Build cancelled: ${msg}.\n${statusLine(getActor().getSnapshot().context)}`,
+								`Build cancelled: ${msg}.\n${statusLine(snapNow.context)}\n${allowedNext()}`,
 							),
 							details: detailsFor("build", {
 								file: basename(content.outPath),
@@ -713,19 +729,31 @@ export default function (pi: ExtensionAPI) {
 							}),
 						};
 					}
-					// Pipeline still in flight (first dependency install can be
-					// slow) — honest state, the machine keeps running
-					return {
-						content: text(
-							`Pipeline still in flight (state: ${stateValue()}) after ${Math.round(SETTLE_TIMEOUT_MS / 1000)}s — the build continues in the background; check slide_deck_status.\n${statusLine(getActor().getSnapshot().context)}`,
-						),
-						details: detailsFor("build", {
-							file: basename(content.outPath),
-						}),
-					};
+					const snapNow = a.getSnapshot();
+					if (snapNow.matches("building") || snapNow.matches("validating")) {
+						// Timeout: CANCEL stops the in-flight service (aborting its
+						// child process) and lands in `fixing`, context preserved.
+						const reason = `pipeline timed out after ${Math.round(SETTLE_TIMEOUT_MS / 1000)}s (infra)`;
+						a.send({ type: "CANCEL", reason });
+						log("ERROR", reason);
+						const ctxNow = a.getSnapshot().context;
+						return {
+							content: text(
+								`Build failed: ${reason}.\n${statusLine(ctxNow)}\n${allowedNext()}`,
+							),
+							details: detailsFor("build", {
+								file: basename(content.outPath),
+								error: reason,
+							}),
+						};
+					}
+					// Settled in the same tick as the timeout — use its result.
+					settled = String(snapNow.value ?? snapNow.status);
+				} finally {
+					signal?.removeEventListener("abort", cancelOnAbort);
 				}
 
-				const ctxNow = getActor().getSnapshot().context;
+				const ctxNow = a.getSnapshot().context;
 
 				if (settled === "done") {
 					const outPath = ctxNow.outPath ?? content.outPath;
@@ -763,6 +791,7 @@ export default function (pi: ExtensionAPI) {
 		},
 		renderResult(result) {
 			const details = result.details as SlideDeckDetails | undefined;
+			if (details?.partial) return new Text(`… building ${details.file ?? ""}`, 0, 0);
 			if (details?.rejected) return new Text(`✗ ${details.rejected}`, 0, 0);
 			if (details?.error) return new Text(`✗ ${details.error}`, 0, 0);
 			return new Text(`✓ deck built ${details?.file ?? ""}`, 0, 0);

@@ -57,7 +57,11 @@ the live footer line (off by default, or `SLIDE_DECK_FOOTER=1`);
 machine (port 8083: tmux 8080, web-browser 8081, mermaid 8082).
 Rejected actions return a normal result explaining why and what is allowed
 next — derived from the current machine state, never a hardcoded template.
-Diagnostics log: `~/.cache/slide-deck/slide-deck.log`.
+A settle timeout or tool abort sends `CANCEL`: the in-flight service is
+stopped (its child process aborted), the machine lands in `fixing` with the
+reason as an infra error, and context is preserved. A branch swap mid-build
+stops the old actor (its build tool reports "Build cancelled"). Diagnostics
+log: `~/.cache/slide-deck/slide-deck.log`.
 
 Tool-result `details` carries the machine snapshot, so deck state follows
 the conversation branch.
@@ -165,9 +169,9 @@ be a `uv`-runnable PEP 723 script):
 node test.ts
 ```
 
-16 machine tests: authoring initial state, service invocation inputs
+18 machine tests: authoring initial state, service invocation inputs
 (evidence chain: build output → validate input), deck-vs-infra failure
-routing, attempt cap + RESET, success resets the attempt budget, in-flight illegality,
+routing, attempt cap + RESET, success resets the attempt budget, CANCEL from in-flight states, in-flight illegality,
 RESET-wins-during-pipeline, rebuild from `done`, unwired-stub guard,
 minimal content checks (structural checks delegated to the validator).
 No LLM.
