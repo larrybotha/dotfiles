@@ -49,13 +49,27 @@ export function writeAgentPromptFile(sessionId: string, prompt: string): string 
 	return p;
 }
 
+/** Expand a leading ~ and resolve relative paths so parent mkdir and child
+ *  --session-dir agree regardless of process cwd. */
+function normalizeDirInput(p: string): string {
+	const trimmed = p.trim();
+	if (trimmed === "~") return os.homedir();
+	if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+		return path.resolve(os.homedir(), trimmed.slice(2));
+	}
+	return path.resolve(trimmed);
+}
+
 /** Dedicated directory for persisted child transcripts — isolated from the
  *  user's normal pi session store (never mixed into `/resume`). Uses pi's
  *  own cwd-slug grouping under the dedicated root so projects stay separate.
  *  The extension never deletes these files. Override root for tests/ops. */
 export function delegateSessionDir(cwd: string): string {
 	const override = process.env.RPC_DELEGATE_SESSION_DIR?.trim();
-	const base = override || path.join(os.homedir(), ".pi", "agent", "rpc-delegate-sessions");
+	const agentDir = normalizeDirInput(
+		process.env.PI_CODING_AGENT_DIR?.trim() || path.join(os.homedir(), ".pi", "agent"),
+	);
+	const base = override ? normalizeDirInput(override) : path.join(agentDir, "rpc-delegate-sessions");
 	// Mirror pi's getDefaultSessionDirPath: leading separator stripped,
 	// remaining path separators/colons -> '-', wrapped in '--'.
 	const resolved = path.resolve(cwd);
@@ -66,6 +80,8 @@ export function delegateSessionDir(cwd: string): string {
 export function ensureDelegateSessionDir(cwd: string): string {
 	const dir = delegateSessionDir(cwd);
 	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	// mkdir mode applies only on creation; re-assert private dir on reuse.
+	fs.chmodSync(dir, 0o700);
 	return dir;
 }
 
