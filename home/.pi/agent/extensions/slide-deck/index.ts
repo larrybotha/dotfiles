@@ -544,22 +544,6 @@ function allowedNext(): string {
 	}
 }
 
-/** Persisted snapshot for tool-result details, slimmed: sources/plans capped, errors truncated. */
-function slimSnapshot(snapshot: unknown): unknown {
-	const slim = JSON.parse(JSON.stringify(snapshot)) as PersistedSnapshot;
-	const c = slim?.context;
-	if (c) {
-		c.sources = c.sources.slice(0, 16).map((s) => String(s).slice(0, 200));
-		c.plannedSlides = c.plannedSlides.slice(0, 32).map((s) => String(s).slice(0, 100));
-		c.errors = c.errors.slice(0, 10).map((e) => String(e).slice(0, 400));
-		if (c.deck) {
-			c.deck.title = String(c.deck.title).slice(0, 200);
-			c.deck.subtitle = String(c.deck.subtitle).slice(0, 200);
-		}
-	}
-	return slim;
-}
-
 function detailsFor(
 	action: SlideDeckDetails["action"],
 	extra: Partial<SlideDeckDetails> = {},
@@ -567,7 +551,7 @@ function detailsFor(
 	return {
 		action,
 		state: stateValue(),
-		snapshot: slimSnapshot(getActor().getPersistedSnapshot()),
+		snapshot: getActor().getPersistedSnapshot(),
 		...extra,
 	};
 }

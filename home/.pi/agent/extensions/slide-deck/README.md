@@ -66,9 +66,8 @@ Rejected actions return a normal result explaining why and what is allowed
 next — derived from the current machine state, never a hardcoded template.
 Diagnostics log: `~/.cache/slide-deck/slide-deck.log`.
 
-Tool-result `details` carries the machine snapshot (context slimmed:
-sources/plans/errors capped), so deck state follows the conversation
-branch.
+Tool-result `details` carries the machine snapshot, so deck state follows
+the conversation branch.
 
 ## Failure taxonomy
 
