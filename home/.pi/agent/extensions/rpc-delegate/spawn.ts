@@ -50,21 +50,28 @@ export function writeAgentPromptFile(sessionId: string, prompt: string): string 
 }
 
 /** Dedicated directory for persisted child transcripts — isolated from the
- *  user's normal pi session store (never mixed into `/resume`). Opt-in only;
- *  the extension never deletes these files. Override for tests/ops. */
-export function delegateSessionDir(): string {
+ *  user's normal pi session store (never mixed into `/resume`). Uses pi's
+ *  own cwd-slug grouping under the dedicated root so projects stay separate.
+ *  The extension never deletes these files. Override root for tests/ops. */
+export function delegateSessionDir(cwd: string): string {
 	const override = process.env.RPC_DELEGATE_SESSION_DIR?.trim();
-	return override || path.join(os.homedir(), ".pi", "agent", "rpc-delegate-sessions");
+	const base = override || path.join(os.homedir(), ".pi", "agent", "rpc-delegate-sessions");
+	// Mirror pi's getDefaultSessionDirPath: leading separator stripped,
+	// remaining path separators/colons -> '-', wrapped in '--'.
+	const resolved = path.resolve(cwd);
+	const slug = `--${resolved.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+	return path.join(base, slug);
 }
 
-export function ensureDelegateSessionDir(): string {
-	const dir = delegateSessionDir();
+export function ensureDelegateSessionDir(cwd: string): string {
+	const dir = delegateSessionDir(cwd);
 	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 	return dir;
 }
 
 export function childArgs(input: {
 	sessionId: string;
+	workingDir: string;
 	provider: string | null;
 	model: string | null;
 	tools: string[] | null;
@@ -79,7 +86,7 @@ export function childArgs(input: {
 	// supplied.
 	const args = ["--mode", "rpc", "--no-extensions", "--name", input.sessionId];
 	if (input.persistSession) {
-		args.push("--session-dir", ensureDelegateSessionDir());
+		args.push("--session-dir", ensureDelegateSessionDir(input.workingDir));
 	} else {
 		args.push("--no-session");
 	}
