@@ -32,7 +32,9 @@ function escapeHtml(s) {
 	return String(s)
 		.replaceAll("&", "&amp;")
 		.replaceAll("<", "&lt;")
-		.replaceAll(">", "&gt;");
+		.replaceAll(">", "&gt;")
+		.replaceAll('"', "&quot;")
+		.replaceAll("'", "&#39;");
 }
 
 try {
@@ -54,31 +56,41 @@ try {
 		process.exit(0);
 	}
 
-	// Anchor checks — a changed template is a contract break, reported up front
+	// Anchor/placeholder checks — a changed template is a contract break,
+	// reported up front.
 	const NAV_ANCHOR = '<div class="nav-list" id="navList">';
 	const MAIN_ANCHOR = '<div class="main" id="mainContent">';
-	if (!template.includes(NAV_ANCHOR)) {
-		out({ ok: false, error: `build.mjs: template ${templatePath} missing anchor ${NAV_ANCHOR}` });
-		process.exit(0);
+	for (const anchor of [NAV_ANCHOR, MAIN_ANCHOR]) {
+		if (!template.includes(anchor)) {
+			out({ ok: false, error: `build.mjs: template ${templatePath} missing anchor ${anchor}` });
+			process.exit(0);
+		}
 	}
-	if (!template.includes(MAIN_ANCHOR)) {
-		out({ ok: false, error: `build.mjs: template ${templatePath} missing anchor ${MAIN_ANCHOR}` });
-		process.exit(0);
+	for (const placeholder of ["DECK_TITLE", "DECK_SUBTITLE"]) {
+		if (!template.includes(placeholder)) {
+			out({ ok: false, error: `build.mjs: template ${templatePath} missing ${placeholder} placeholder` });
+			process.exit(0);
+		}
 	}
 
-	let html = template;
-	if (html.includes("DECK_TITLE")) html = html.replaceAll("DECK_TITLE", escapeHtml(title));
-	else {
-		out({ ok: false, error: `build.mjs: template ${templatePath} missing DECK_TITLE placeholder` });
-		process.exit(0);
-	}
-	if (html.includes("DECK_SUBTITLE")) html = html.replaceAll("DECK_SUBTITLE", escapeHtml(subtitle));
-	else {
-		out({ ok: false, error: `build.mjs: template ${templatePath} missing DECK_SUBTITLE placeholder` });
-		process.exit(0);
-	}
-	html = html.replace(NAV_ANCHOR, `${NAV_ANCHOR}\n${navHtml}`);
-	html = html.replace(MAIN_ANCHOR, `${MAIN_ANCHOR}\n${slidesHtml}`);
+	// Single-pass replacement over the template only: content containing
+	// `$` patterns, the other placeholder, or an anchor string is inserted
+	// literally and never re-scanned.
+	const PLACEHOLDER_RE = /DECK_(?:TITLE|SUBTITLE)|<div class="(?:nav-list|main)" id="(?:navList|mainContent)">/g;
+	const html = template.replace(PLACEHOLDER_RE, (m) => {
+		switch (m) {
+			case "DECK_TITLE":
+				return escapeHtml(title);
+			case "DECK_SUBTITLE":
+				return escapeHtml(subtitle);
+			case NAV_ANCHOR:
+				return `${NAV_ANCHOR}\n${navHtml}`;
+			case MAIN_ANCHOR:
+				return `${MAIN_ANCHOR}\n${slidesHtml}`;
+			default:
+				return m;
+		}
+	});
 
 	// Count from the submitted slides (the template's HTML-comment placeholders
 	// are not slides — validate.py parses with html5lib, which ignores comments)
