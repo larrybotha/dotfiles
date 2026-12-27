@@ -68,8 +68,8 @@ Pipeline failures carry a cause — **deck** (the content failed validation)
 or **infra** (missing validator runtime, template IO; the content was never
 checked):
 
-- validate.sh exit codes: `0` valid, `1` invalid deck, `2` infra
-  (missing validator runtime and unexpected codes map to 2 inside the script)
+- validate.sh exit codes: `0` valid, `3` invalid deck, `2` infra
+  (missing validator runtime/uv failures and unexpected codes map to 2)
 - machine: deck failures record the errors, bump the attempt count
   (capped per deck; a successful validation resets the count, `slide_deck_reset` clears it), land in `fixing`; infra
   failures record the errors but burn no attempt — retry is legal
@@ -85,27 +85,23 @@ Structural checks live in the validator only.
 
 **Authoritative post-build (validate.py — html5lib DOM truth):**
 
-4. duplicate slide ids / duplicate nav data-slide; every nav-item carries
-   `data-slide`
-5. nav order vs slide order divergence — non-fatal `!` note listing the
-   moved slides (nav categories may group slides thematically while
-   content order serves narrative; the drift is surfaced, never invisible)
-6. every nav-item's `onclick="goToSlide('<slug>')"` argument equals its
-   `data-slide` (dead-click prevention — else the click targets nothing)
-7. per slide: `description` div (present, non-empty, before other content
-   blocks), `sources` div with ≥ 1 link, `ext-tag` span. Title-page slides
-   (`class="slide slide-title-page"`: hero-icon + subtitle + feature-grid)
-   are exempt from description/tag — the subtitle is the what+why
-8. tag taxonomy: every `tag-*` class must be one the template CSS defines
+1. at least one slide; every `slide` div inside `main`
+2. nav `data-slide` ↔ slide ids (bare-slug convention), duplicates rejected
+3. no CSS `@import` inside `<style>`; no external `<link>`/`<script>` URLs
+4. every nav-item carries `data-slide` and matching
+   `onclick="goToSlide('<slug>')"` (dead-click prevention)
+5. per slide: `description` div (present, non-empty, direct child before
+   other content blocks), `sources` div with ≥ 1 link, `ext-tag` span.
+   Title-page slides (`class="slide slide-title-page"`: hero-icon +
+   subtitle + feature-grid) are exempt from description/tag — the subtitle
+   is the what+why
+6. tag taxonomy: every `tag-*` class must be one the template CSS defines
    (curated set — safety, tool, command, ui, render, prompt, git, session,
    game, system, provider); adding a colour to the template CSS extends the
    set automatically
-9. unknown classes: non-fatal `!` note — classes without CSS render
-   unstyled; the drift is surfaced, never invisible (svg subtrees are
-   skipped — embedded mermaid output is foreign)
 
-Prebuild-rejected content burns no validation attempt (guards reject the
-event before the pipeline runs) — only failed native validations count.
+Content rejected before the pipeline burns no validation attempt — only
+failed native validations count.
 
 ## Content rules (editorial — prompt-side)
 
@@ -141,15 +137,14 @@ the `slide_deck_build` tool description:
   `<div class="main" id="mainContent">`. Template path defaults to
   `../templates/sidebar-deck.html` relative to the script (override:
   `SLIDE_DECK_TEMPLATE`)
-- `validate.sh OUTPUT.html` — exit `0` valid, `1` invalid deck (readable
+- `validate.sh OUTPUT.html` — exit `0` valid, `3` invalid deck (readable
   `✗` errors on stdout), `2` infra. Runs `uv run --script validate.py`;
   uv caches the declared dependencies (no image build)
 - `validate.py` (PEP 723 inline deps: beautifulsoup4 + html5lib) — parser
-  mirrors browser DOM construction; checks 1–9 above; data-slide values
-  compare against slide ids through the `slide-` prefix (the template's own
-  `goToSlide` convention). Needs the template path
-  (`SLIDE_DECK_TEMPLATE_PATH`) for the class/tag whitelist — validate.sh
-  passes it
+  mirrors browser DOM construction; checks above; data-slide values compare
+  against slide ids through the `slide-` prefix (the template's own
+  `goToSlide` convention). Template path defaults relative to the script
+  (`SLIDE_DECK_TEMPLATE_PATH` overrides) for the tag whitelist
 
 ## Env vars
 

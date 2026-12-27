@@ -372,7 +372,7 @@ function runBuildExecutor(
 }
 
 /**
- * Run validate.sh. Exit contract: 0 valid, 1 invalid deck, else infra.
+ * Run validate.sh. Exit contract: 0 valid, 3 invalid deck, else infra.
  * Never rejects; rejections of the validate service carry cause.
  */
 function runValidateExecutor(
@@ -403,7 +403,7 @@ function runValidateExecutor(
 					});
 					return;
 				}
-				if (code === 1) {
+				if (code === 3) {
 					resolve_({
 						ok: false,
 						errors: errorLines(stdout || stderr, "deck failed validation"),
@@ -413,7 +413,10 @@ function runValidateExecutor(
 				}
 				resolve_({
 					ok: false,
-					errors: errorLines(stderr, `validate.sh exited ${code} (infra)`),
+					errors: errorLines(
+						[stderr, stdout].filter(Boolean).join("\n"),
+						`validate.sh exited ${code} (infra)`,
+					),
 					cause: "infra",
 				});
 			},
@@ -640,7 +643,6 @@ const CONTENT_RULES = `Content rules (editorial wording is yours; structure is m
 - Title-page slides (class="slide slide-title-page": hero-icon + subtitle + feature-grid) are exempt from the tag/description rules.
 - Every other slide opens with <div class="description"> (what and why, before prompts/key-points/code-block) and carries <span class="ext-tag tag-<category>">.
 - Tag categories are the template's curated set ONLY: safety, tool, command, ui, render, prompt, git, session, game, system, provider — any other tag-* renders unstyled and fails validation.
-- Classes outside the template CSS render unstyled — the build reports them as notes; prefer the template's vocabulary.
 - Actionable examples in <div class="prompts">; real runnable code in <div class="code-block"> (no ellipsis, escape < & in samples); 2-4 key takeaways in <div class="key-points">.
 - <div class="sources"> with at least one <a href> link on EVERY slide (title slides included).
 - No external dependencies of any kind (no CDN, @import, Google Fonts); no new CSS custom properties; strong highlights the noun, not the verb.`;

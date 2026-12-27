@@ -6,9 +6,8 @@
 # on first run. No Docker image, no manual Python environment.
 #
 # Usage: validate.sh OUTPUT.html
-# Exit codes (mermaid contract): 0 valid, 1 invalid deck, 2 infra
-# (missing dependencies/parser and unexpected codes map to 2 — the deck
-# content was never checked).
+# Exit codes: 0 valid, 3 invalid deck, 2 infra (missing dependencies/parser
+# and unexpected codes map to 2 — the deck content was never checked).
 set -uo pipefail
 
 if [ $# -lt 1 ]; then
@@ -44,7 +43,7 @@ RC=$?
 
 case "$RC" in
 0) exit 0 ;;
-1) exit 1 ;;
+3) exit 3 ;;
 *)
   echo "Error: validator exited $RC (infra failure — the deck was NOT validated)" >&2
   exit 2
