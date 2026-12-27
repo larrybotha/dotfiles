@@ -26,6 +26,7 @@ import {
 } from "./agents.ts";
 import { appendTelemetryRow, attemptFailed, buildResultText, codemodeWarning, newSessionId, RE_DELEGATE_GUIDANCE, RESULT_CAPS, resultFacts, resolveDelegation, toDetails } from "./index.ts";
 import { collectArtifacts } from "./collector.ts";
+import { DEFAULT_PERSIST_SESSION } from "./schema.ts";
 import { childArgs, delegateSessionDir, ensureDelegateSessionDir } from "./spawn.ts";
 import { parseHandshakeState, runStopService, sessionFileExists } from "./services.ts";
 import {
@@ -358,7 +359,11 @@ await ok("BEGIN stores params in context (launch stays out of the snapshot)", ()
 	a.stop(); // abandoned actors would hold the loop with their deadline timers
 });
 
-await ok("childArgs: --no-session default; persistSession uses dedicated --session-dir", () => {
+await ok("default persistSession is on; false opts into ephemeral", () => {
+	assert.equal(DEFAULT_PERSIST_SESSION, true);
+});
+
+await ok("childArgs: persistSession false -> --no-session; true uses dedicated --session-dir", () => {
 	const base = {
 		sessionId: "s",
 		provider: null,
