@@ -374,6 +374,7 @@ await ok("childArgs: persistSession false -> --no-session; true uses per-project
 		agentPrompt: null,
 	};
 	const prev = process.env.RPC_DELEGATE_SESSION_DIR;
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const root = agentTmpDir();
 	const expected = path.join(root, "--tmp-work-project-a--");
 	try {
@@ -389,10 +390,41 @@ await ok("childArgs: persistSession false -> --no-session; true uses per-project
 		assert.notEqual(i, -1);
 		assert.equal(persisted[i + 1], expected);
 		assert.equal(fs.statSync(expected).isDirectory(), true);
+		assert.equal(fs.statSync(expected).mode & 0o777, 0o700);
+		fs.chmodSync(expected, 0o755);
 		assert.equal(ensureDelegateSessionDir(base.workingDir), expected);
+		assert.equal(fs.statSync(expected).mode & 0o777, 0o700);
+		// relative override resolves to an absolute root independent of child cwd
+		process.env.RPC_DELEGATE_SESSION_DIR = "rel-sessions";
+		const cwd = process.cwd();
+		const relRoot = agentTmpDir();
+		try {
+			process.chdir(relRoot);
+			assert.equal(
+				delegateSessionDir("/tmp/other-project"),
+				path.join(process.cwd(), "rel-sessions", "--tmp-other-project--"),
+			);
+		} finally {
+			process.chdir(cwd);
+		}
+		// tilde override expands
+		process.env.RPC_DELEGATE_SESSION_DIR = "~/rpc-delegate-tilde-test";
+		assert.equal(
+			delegateSessionDir("/tmp/other-project"),
+			path.join(os.homedir(), "rpc-delegate-tilde-test", "--tmp-other-project--"),
+		);
+		// PI_CODING_AGENT_DIR supplies default root when override absent
+		delete process.env.RPC_DELEGATE_SESSION_DIR;
+		process.env.PI_CODING_AGENT_DIR = root;
+		assert.equal(
+			delegateSessionDir("/tmp/other-project"),
+			path.join(root, "rpc-delegate-sessions", "--tmp-other-project--"),
+		);
 	} finally {
 		if (prev === undefined) delete process.env.RPC_DELEGATE_SESSION_DIR;
 		else process.env.RPC_DELEGATE_SESSION_DIR = prev;
+		if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
 	}
 });
 
