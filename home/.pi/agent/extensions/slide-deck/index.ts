@@ -7,23 +7,14 @@
  * html5lib validation) — no per-step model round-trips. The model may only
  * act via legal events, selected through tools:
  *
- *   slide_deck_start    — records the topic; phase researching (fresh
- *                        authoring, or done — done starts a NEW deck)
- *   slide_deck_research — records sources; phase planning
- *   slide_deck_plan    — records planned slide ids; phase writing
- *                        (replan legal mid-writing and mid-fix)
  *   slide_deck_build   — one event, full content; machine drives
  *                        build -> validate -> done (opens the deck)
  *   slide_deck_status  — snapshot + allowed next steps
  *   slide_deck_reset   — clear state, start over
  *
- * The authoring ceremony (start -> research -> plan -> writing) is ONE
- * machine state with the phase tracked in context — optional
- * announcements (the fast path, one BEGIN_BUILD from fresh authoring, is
- * legal): what the machine enforces is the pipeline, not the ceremony. Editorial content rules live in the
- * slide_deck_build tool description (prompt-side); structural validation
- * (nav↔slide 1:1, slides inside main, no external deps) is machine-side via
- * the validate service. Same split, machine-enforced.
+ * Editorial content rules live in the slide_deck_build tool description
+ * (prompt-side); structural validation (nav↔slide 1:1, slides inside main,
+ * no external deps) is machine-side via the validate service.
  *
  * Executors ship with this extension (executors/) — a swappable
  * implementation detail like web-search's backend: point
@@ -68,13 +59,10 @@ import {
 	countSlides,
 	type DeckContent,
 	initialContext,
-	planViolation,
-	researchViolation,
 	type SlideDeckContext,
 	type SlideDeckEvent,
 	type SlideDeckLimits,
 	slideDeckMachine,
-	startViolation,
 	type ValidateServiceFailure,
 	type ValidateServiceInput,
 	type ValidateServiceOutput,
@@ -131,9 +119,6 @@ function log(level: "INFO" | "WARN" | "ERROR", msg: string) {
 }
 
 const TOOL_NAMES = new Set([
-	"slide_deck_start",
-	"slide_deck_research",
-	"slide_deck_plan",
 	"slide_deck_build",
 	"slide_deck_status",
 	"slide_deck_reset",
@@ -150,13 +135,7 @@ type PersistedSnapshot = {
 };
 
 type SlideDeckDetails = {
-	action:
-		| "start"
-		| "research"
-		| "plan"
-		| "build"
-		| "status"
-		| "reset";
+	action: "build" | "status" | "reset";
 	state: string;
 	/** Basename of the deck involved. */
 	file?: string;
@@ -191,7 +170,7 @@ const sessionStats = { resets: 0 };
 /** Compact live status for the TUI footer. */
 function statusText(c: SlideDeckContext): string {
 	const deck = c.deck ? c.deck.title : "no deck";
-	return `slide-deck ${stateLabel(c)} · ${deck} · failed validations ${c.validateAttempts}/${c.limits.maxValidateAttempts} · builds ${c.builds.length}${sessionStats.resets > 0 ? ` · resets ${sessionStats.resets}` : ""}`;
+	return `slide-deck ${stateValue()} · ${deck} · failed validations ${c.validateAttempts}/${c.limits.maxValidateAttempts} · builds ${c.builds.length}${sessionStats.resets > 0 ? ` · resets ${sessionStats.resets}` : ""}`;
 }
 
 function refreshStatus() {
@@ -266,15 +245,6 @@ function stateValue(): string {
 	return String(snap.value ?? snap.status);
 }
 
-/**
- * State label for model/user-facing text: the collapsed authoring state
- * names its ceremony phase — `authoring (researching)` ≡ the old
- * researching state; bare `authoring` ≡ the old idle (fresh).
- */
-function stateLabel(c: SlideDeckContext): string {
-	const v = stateValue();
-	return v === "authoring" && c.phase ? `authoring (${c.phase})` : v;
-}
 
 /**
  * Serialize slide-deck tool bodies (single machine, pipeline in flight):
@@ -530,13 +500,9 @@ function defaultOutPath(title: string): string {
 
 function statusLine(ctx: SlideDeckContext): string {
 	const parts = [
-		`Machine state: ${stateLabel(ctx)}.`,
+		`Machine state: ${stateValue()}.`,
 	];
 	if (sessionStats.resets > 0) parts.push(`Resets this session: ${sessionStats.resets}.`);
-	if (ctx.topic) parts.push(`Topic: ${ctx.topic}.`);
-	if (ctx.sources.length > 0) parts.push(`Sources: ${ctx.sources.length}.`);
-	if (ctx.plannedSlides.length > 0)
-		parts.push(`Planned slides: ${ctx.plannedSlides.length}.`);
 	if (ctx.deck)
 		parts.push(
 			`Deck: "${ctx.deck.title}" (${ctx.deck.slideCount} slides) -> ${ctx.outPath ?? "?"}.`,
@@ -548,26 +514,14 @@ function statusLine(ctx: SlideDeckContext): string {
 }
 
 /**
- * Allowed next steps, derived from the CURRENT machine state + ceremony
- * phase — never a hardcoded template.
+ * Allowed next steps, derived from the CURRENT machine state — never a
+ * hardcoded template.
  */
 function allowedNext(): string {
 	const v = stateValue();
-	// The collapsed authoring state: enumerate per phase (≡ the old
-	// idle/researching/planning/writing cases)
-	if (v === "authoring") {
-		switch (getActor().getSnapshot().context.phase) {
-			case null:
-				return "Allowed next: slide_deck_start (topic), or slide_deck_build directly (one event carries the full content).";
-			case "researching":
-				return "Allowed next: slide_deck_research (sources), slide_deck_build (content), or slide_deck_reset.";
-			case "planning":
-				return "Allowed next: slide_deck_plan (slide ids), slide_deck_build (content), or slide_deck_reset.";
-			case "writing":
-				return "Allowed next: slide_deck_build (content), or slide_deck_reset.";
-		}
-	}
 	switch (v) {
+		case "authoring":
+			return "Allowed next: slide_deck_build (content), or slide_deck_reset.";
 		case "building":
 			return "Allowed next: none — the build service is in flight; wait for the tool result.";
 		case "validating":
@@ -575,7 +529,7 @@ function allowedNext(): string {
 		case "fixing":
 			return "Allowed next: slide_deck_build (fixed content — retry), or slide_deck_reset.";
 		case "done":
-			return "Allowed next: slide_deck_build (tweaked content — rebuild), slide_deck_start (new deck topic), or slide_deck_reset.";
+			return "Allowed next: slide_deck_build (tweaked/new content — rebuild), or slide_deck_reset.";
 		default:
 			return `Allowed next (state ${v}): see /slidedeck status.`;
 	}
@@ -717,172 +671,13 @@ export default function (pi: ExtensionAPI) {
 		viz.stop();
 	});
 
-	// --- authoring-phase tools (thin: validate, send, report) ------------------
-
-	pi.registerTool({
-		name: "slide_deck_start",
-		label: "Slide deck start",
-		exposure: "deferred",
-		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: start, research, plan, build, status, reset" },
-		description:
-			"Start a slide-deck workflow: records the topic and moves to `researching`. " +
-			"Optional phase tracking — slide_deck_build is legal without it (the machine enforces the build pipeline, not the authoring ceremony).",
-		parameters: Type.Object({
-			topic: Type.String({ description: "Deck topic" }),
-		}),
-
-		async execute(_toolCallId, params) {
-			return withToolLock(async () => {
-				const snap = getActor().getSnapshot();
-				const violation = startViolation(params.topic);
-				const canStart = snap.can({ type: "START", topic: params.topic });
-				if (violation || !canStart) {
-					const reason =
-						violation ??
-						`not legal from state \`${stateLabel(snap.context)}\` (START starts a NEW deck — fresh authoring (phase null) or done)`;
-					return {
-						content: text(
-							`Start rejected: ${reason}\n${statusLine(snap.context)}\n${allowedNext()}`,
-						),
-						details: detailsFor("start", { rejected: reason }),
-					};
-				}
-				getActor().send({ type: "START", topic: params.topic });
-				log("INFO", `start: "${params.topic}"`);
-				return {
-					content: text(
-						`Deck workflow started (topic: ${params.topic}).\n${statusLine(getActor().getSnapshot().context)}\n${allowedNext()}`,
-					),
-					details: detailsFor("start"),
-				};
-			});
-		},
-
-		renderCall(args) {
-			return new Text(`slide_deck_start ${args.topic ?? ""}`, 0, 0);
-		},
-		renderResult(result) {
-			const details = result.details as SlideDeckDetails | undefined;
-			if (details?.rejected) return new Text(`✗ ${details.rejected}`, 0, 0);
-			return new Text("✓ started", 0, 0);
-		},
-	});
-
-	pi.registerTool({
-		name: "slide_deck_research",
-		label: "Slide deck research",
-		exposure: "deferred",
-		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: start, research, plan, build, status, reset" },
-		description:
-			"Record the research phase: the sources the deck is built from (URLs, file paths). Moves `researching` -> `planning`. Optional phase tracking.",
-		parameters: Type.Object({
-			sources: Type.Array(Type.String(), {
-				description: "Source URLs / file paths the research came from",
-			}),
-		}),
-
-		async execute(_toolCallId, params) {
-			return withToolLock(async () => {
-				const snap = getActor().getSnapshot();
-				const violation = researchViolation(params.sources);
-				const can = snap.can({ type: "RESEARCH_DONE", sources: params.sources });
-				if (violation || !can) {
-					const reason =
-						violation ??
-						`not legal from state \`${stateLabel(snap.context)}\` (RESEARCH_DONE is legal in the research phase — after slide_deck_start)`;
-					return {
-						content: text(
-							`Research rejected: ${reason}\n${statusLine(snap.context)}\n${allowedNext()}`,
-						),
-						details: detailsFor("research", { rejected: reason }),
-					};
-				}
-				getActor().send({ type: "RESEARCH_DONE", sources: params.sources });
-				log("INFO", `research done: ${params.sources.length} sources`);
-				return {
-					content: text(
-						`Research recorded (${params.sources.length} sources).\n${statusLine(getActor().getSnapshot().context)}\n${allowedNext()}`,
-					),
-					details: detailsFor("research"),
-				};
-			});
-		},
-
-		renderCall(args) {
-			return new Text(
-				`slide_deck_research (${args.sources?.length ?? 0} sources)`,
-				0,
-				0,
-			);
-		},
-		renderResult(result) {
-			const details = result.details as SlideDeckDetails | undefined;
-			if (details?.rejected) return new Text(`✗ ${details.rejected}`, 0, 0);
-			return new Text("✓ research recorded", 0, 0);
-		},
-	});
-
-	pi.registerTool({
-		name: "slide_deck_plan",
-		label: "Slide deck plan",
-		exposure: "deferred",
-		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: start, research, plan, build, status, reset" },
-		description:
-			"Record the slide plan: the planned slide ids (bare slugs, e.g. `intro`, `history`). Moves `planning` -> `writing`. Optional phase tracking.",
-		parameters: Type.Object({
-			slides: Type.Array(Type.String(), {
-				description: "Planned slide ids (bare slugs, no slide- prefix)",
-			}),
-		}),
-
-		async execute(_toolCallId, params) {
-			return withToolLock(async () => {
-				const snap = getActor().getSnapshot();
-				const violation = planViolation(params.slides);
-				const can = snap.can({ type: "PLAN_DONE", slides: params.slides });
-				if (violation || !can) {
-					const reason =
-						violation ??
-						`not legal from state \`${stateLabel(snap.context)}\` (slide_deck_plan is legal after slide_deck_research — replans mid-writing and mid-fix included)`;
-					return {
-						content: text(
-							`Plan rejected: ${reason}\n${statusLine(snap.context)}\n${allowedNext()}`,
-						),
-						details: detailsFor("plan", { rejected: reason }),
-					};
-				}
-				getActor().send({ type: "PLAN_DONE", slides: params.slides });
-				log("INFO", `plan done: ${params.slides.length} slides`);
-				return {
-					content: text(
-						`Plan recorded (${params.slides.length} slides: ${params.slides.join(", ")}).\n${statusLine(getActor().getSnapshot().context)}\n${allowedNext()}`,
-					),
-					details: detailsFor("plan"),
-				};
-			});
-		},
-
-		renderCall(args) {
-			return new Text(
-				`slide_deck_plan (${args.slides?.length ?? 0} slides)`,
-				0,
-				0,
-			);
-		},
-		renderResult(result) {
-			const details = result.details as SlideDeckDetails | undefined;
-			if (details?.rejected) return new Text(`✗ ${details.rejected}`, 0, 0);
-			return new Text("✓ plan recorded", 0, 0);
-		},
-	});
-
 	// --- the pipeline tool (one event; machine drives the rest) ---------------
 
 	pi.registerTool({
 		name: "slide_deck_build",
 		label: "Slide deck build",
 		exposure: "deferred",
-		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: start, research, plan, build, status, reset" },
+		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: build, status, reset" },
 		description:
 			"Build and validate a self-contained HTML slide deck — one event carries the full content, the machine drives the pipeline " +
 			"(copy templates/sidebar-deck.html + inject -> html5lib validator validation -> opens the deck in the browser on success). " +
@@ -943,7 +738,7 @@ export default function (pi: ExtensionAPI) {
 				if (violation || !canBuild) {
 					const reason =
 						violation ??
-						`not legal from state \`${stateLabel(snap.context)}\` — a build or validation is in flight`;
+						`not legal from state \`${stateValue()}\` — a build or validation is in flight`;
 					log("WARN", `build rejected: ${reason}`);
 					return {
 						content: text(
@@ -1052,7 +847,7 @@ export default function (pi: ExtensionAPI) {
 		name: "slide_deck_status",
 		label: "Slide deck status",
 		exposure: "deferred",
-		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: start, research, plan, build, status, reset" },
+		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: build, status, reset" },
 		description: "Show the slide-deck workflow state (machine snapshot).",
 		parameters: Type.Object({}),
 
@@ -1073,7 +868,7 @@ export default function (pi: ExtensionAPI) {
 		},
 		renderResult() {
 			return new Text(
-				`✓ ${stateLabel(getActor().getSnapshot().context)}`,
+				`✓ ${stateValue()}`,
 				0,
 				0,
 			);
@@ -1084,14 +879,14 @@ export default function (pi: ExtensionAPI) {
 		name: "slide_deck_reset",
 		label: "Slide deck reset",
 		exposure: "deferred",
-		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: start, research, plan, build, status, reset" },
+		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: build, status, reset" },
 		description: "Clear the slide-deck workflow state machine and start over.",
 		parameters: Type.Object({}),
 
 		async execute() {
 			return withToolLock(async () => {
 				const ctx = getActor().getSnapshot().context;
-				const prior = `topic ${ctx.topic ?? "none"}, deck ${ctx.deck ? `"${ctx.deck.title}"` : "none"}, failed validations ${ctx.validateAttempts}/${ctx.limits.maxValidateAttempts}, builds ${ctx.builds.length}, machine state ${stateLabel(ctx)}`;
+				const prior = `deck ${ctx.deck ? `"${ctx.deck.title}"` : "none"}, failed validations ${ctx.validateAttempts}/${ctx.limits.maxValidateAttempts}, builds ${ctx.builds.length}, machine state ${stateValue()}`;
 				getActor().send({ type: "RESET" });
 				sessionStats.resets++; // survives RESET
 				log("INFO", `reset (was: ${prior})`);

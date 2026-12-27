@@ -2,49 +2,32 @@
  * Slide-deck build machine — invoked build service.
  *
  * Deterministic control flow for the deck workflow:
- * - machine owns legality (phase order, content prechecks, attempt cap,
- *   state order) and runs the build pipeline autonomously via invoked
- *   services (XState v5 `fromPromise`): one BEGIN_BUILD event carries the
- *   deck content; the machine then drives copy/inject → validate → done
- *   without further model round-trips (the two-phase pattern exists for
- *   model-driven IO; this pipeline is machine-driven, so invoke wins)
- * - executors own IO (build.mjs: template copy + injection; validate.sh:
- *   html5lib validator validation; browser open happens tool-side, gated on
+ * - machine owns legality (attempt cap, state order) and runs the build
+ *   pipeline autonomously via invoked services (XState v5 `fromPromise`):
+ *   one BEGIN_BUILD event carries the deck content; the machine then drives
+ *   copy/inject → validate → done without further model round-trips
+ * - executors own IO (build.mjs: template copy + injection; validate.py:
+ *   html5lib DOM validation; browser open happens tool-side, gated on
  *   `done`) and are injected via `machine.provide()` — machine.ts ships
  *   typed stubs only (throwing "not wired"), so tests run without host tools
  * - the model may only send legal events via tools; illegal events are
  *   rejected
  *
- * States (the authoring ceremony — start/research/plan — is ONE state,
- * `authoring`: phases are optional announcements tracked as `phase` in
- * context (null|researching|planning|writing ≡ the old idle/researching/
- * planning/writing states); what the machine enforces is the pipeline —
- * so the fast path, one BEGIN_BUILD from a fresh authoring state, is
- * legal):
+ * States:
  *   authoring -> building -> validating -> done
  *             \-> fixing (validation failure; retry loop)
  *
- * Event flow (authoring events are phase-gated in context, ≡ the old
- * per-state handlers; pipeline events are state-gated):
- *   START {topic}                  authoring(phase null)|done -> authoring(phase researching)
- *                                  (from done: NEW deck — authoring cleared,
- *                                  build history kept)
- *   RESEARCH_DONE {sources}        authoring(phase researching) -> authoring(phase planning)
- *   PLAN_DONE {slides}             authoring(phase planning|writing) -> authoring(phase writing)
- *                                  (replan mid-authoring; also legal in fixing,
- *                                  phase-agnostic — the plan is load-bearing)
- *   BEGIN_BUILD {content}          authoring|fixing|done -> building  (invoke buildService)
+ * Events:
+ *   BEGIN_BUILD {content}          authoring|fixing|done -> building (invoke buildService)
  *     buildService ok             building -> validating (outPath evidence)
  *     buildService error (infra)  building -> fixing (attempt untouched)
  *   validating: invoke validateService
  *     ok                          validating -> done (opens tool-side)
  *     fail cause "deck"           validating -> fixing (errors, attempt +1)
  *     fail cause "infra"          validating -> fixing (attempt untouched)
- *   BEGIN_BUILD from fixing        retry loop; capped by maxValidateAttempts
- *   RESET                         any -> authoring (context cleared, phase
- *                                 null; in-flight services are stopped by
- *                                 state exit, late results have no handler
- *                                 and are dropped)
+ *   RESET                         any -> authoring (context cleared; in-flight
+ *                                 services are stopped by state exit, late
+ *                                 results have no handler and are dropped)
  *
  * Failure taxonomy (mirrors mermaid): "deck" — the content itself failed
  * validation (bumped attempt, fix loop); "infra" — the pipeline broke
@@ -77,18 +60,7 @@ export interface SlideDeckLimits {
   maxValidateAttempts: number;
 }
 
-/**
- * Authoring ceremony phase — ≡ the old authoring states. The pipeline
- * states (building/validating/fixing/done) do not change it.
- */
-export type AuthoringPhase = "researching" | "planning" | "writing";
-
 export interface SlideDeckContext {
-  /** Ceremony phase; null ≡ old idle (nothing announced yet — START legal). */
-  phase: AuthoringPhase | null;
-  topic: string | null;
-  sources: string[];
-  plannedSlides: string[];
   /** Meta of the last submitted deck — full content lives in events, not context. */
   deck: { title: string; subtitle: string; slideCount: number } | null;
   outPath: string | null;
@@ -124,18 +96,11 @@ export interface ValidateServiceFailure {
 }
 
 export type SlideDeckEvent =
-  | { type: "START"; topic: string }
-  | { type: "RESEARCH_DONE"; sources: string[] }
-  | { type: "PLAN_DONE"; slides: string[] }
   | ({ type: "BEGIN_BUILD" } & DeckContent)
   | { type: "RESET" };
 
 export function initialContext(limits: SlideDeckLimits): SlideDeckContext {
   return {
-    phase: null,
-    topic: null,
-    sources: [],
-    plannedSlides: [],
     deck: null,
     outPath: null,
     errors: [],
@@ -149,48 +114,6 @@ export function initialContext(limits: SlideDeckLimits): SlideDeckContext {
 // Pure validators — shared by guards and the tool precheck (single source
 // of truth; readable reasons surface directly in tool rejections)
 // ---------------------------------------------------------------------------
-
-export function startViolation(topic: string): string | null {
-  if (!topic.trim()) {
-    return "topic is empty — name the deck topic to start the workflow";
-  }
-  if (topic.length > 200) {
-    return `topic too long (${topic.length} > 200 chars)`;
-  }
-  return null;
-}
-
-export function researchViolation(sources: string[]): string | null {
-  const clean = sources.filter((s) => s.trim());
-  if (clean.length === 0) {
-    return "sources is empty — pass the URLs/files the research came from";
-  }
-  if (sources.length > 128) {
-    return `too many sources (${sources.length} > 128)`;
-  }
-  return null;
-}
-
-export function planViolation(slides: string[]): string | null {
-  const clean = slides.filter((s) => s.trim());
-  if (clean.length === 0) {
-    return "plan is empty — list the slide ids planned for the deck";
-  }
-  if (slides.length > 128) {
-    return `too many planned slides (${slides.length} > 128)`;
-  }
-  const seen = new Set<string>();
-  const dupes: string[] = [];
-  for (const s of slides) {
-    const key = s.trim();
-    if (seen.has(key)) dupes.push(key);
-    seen.add(key);
-  }
-  if (dupes.length > 0) {
-    return `duplicate slide ids in plan: ${dupes.join(", ")}`;
-  }
-  return null;
-}
 
 /** Count slide divs in submitted HTML (cheap sanity; the authoritative 1:1 nav↔slide check is the validate service). */
 export function countSlides(slidesHtml: string): number {
@@ -284,70 +207,10 @@ export const slideDeckMachine = setup({
     ),
   },
   guards: {
-    // Ceremony legality lives in context (phase ≡ the old per-state
-    // handlers); each authoring guard = phase + content precheck.
-    // buildLegal is phase-agnostic everywhere — the pipeline, not the
-    // ceremony, is what needs enforcing.
-    startLegal: ({ context, event }) =>
-      event.type === "START" &&
-      // Fresh authoring only (phase null ≡ old idle); `done` keeps its own
-      // START (newDeckStartLegal) — this guard never runs there.
-      context.phase === null &&
-      startViolation(event.topic) === null,
-    newDeckStartLegal: ({ event }) =>
-      // START from done: a NEW deck begins whatever phase the finished
-      // deck used — the start action clears authoring, keeps build history
-      event.type === "START" && startViolation(event.topic) === null,
-    researchLegal: ({ context, event }) =>
-      event.type === "RESEARCH_DONE" &&
-      // Research phase only (≡ old researching state)
-      context.phase === "researching" &&
-      researchViolation(event.sources) === null,
-    planLegal: ({ context, event }) =>
-      event.type === "PLAN_DONE" &&
-      // Replan mid-authoring (phase planning|writing ≡ old planning|writing
-      // states); mid-fix replans are fixPlanLegal (fixing's own handler)
-      (context.phase === "planning" || context.phase === "writing") &&
-      planViolation(event.slides) === null,
-    fixPlanLegal: ({ event }) =>
-      // Replan mid-fix: phase-agnostic (≡ old fixing state) — the plan is
-      // load-bearing for the retry loop, whatever phase led here
-      event.type === "PLAN_DONE" && planViolation(event.slides) === null,
     buildLegal: ({ context, event }) =>
       event.type === "BEGIN_BUILD" && buildViolation(context, event) === null,
   },
   actions: {
-    start: assign(({ event }) => {
-      if (event.type !== "START") return {};
-      // Phase researching ≡ old researching state (RESEARCH_DONE legal).
-      // From `done` this is a NEW deck: clear authoring state, keep build history.
-      return {
-        phase: "researching" as const,
-        topic: event.topic,
-        sources: [],
-        plannedSlides: [],
-        deck: null,
-        outPath: null,
-        errors: [],
-      };
-    }),
-    recordResearch: assign(({ event }) => {
-      if (event.type !== "RESEARCH_DONE") return {};
-      // Phase planning ≡ old planning state (PLAN_DONE legal)
-      return {
-        phase: "planning" as const,
-        sources: event.sources.map((s) => s.trim()).filter(Boolean),
-      };
-    }),
-    recordPlan: assign(({ event }) => {
-      if (event.type !== "PLAN_DONE") return {};
-      // Phase writing ≡ old writing state (replan legal); also runs from
-      // fixing (fixPlanLegal) — phase is inert there, only the plan matters
-      return {
-        phase: "writing" as const,
-        plannedSlides: event.slides.map((s) => s.trim()).filter(Boolean),
-      };
-    }),
     beginBuild: assign(({ event }) => {
       if (event.type !== "BEGIN_BUILD") return {};
       return {
@@ -410,23 +273,8 @@ export const slideDeckMachine = setup({
     initialContext(input?.limits ?? { maxValidateAttempts: 8 }),
   initial: "authoring",
   states: {
-    // ONE authoring state — the ceremony (start/research/plan/write) is
-    // optional announcements tracked as `phase` in context; per-phase
-    // legality is the phase guards above (≡ the old idle/researching/
-    // planning/writing handlers). Targetless transitions are pure
-    // assigns — the state never exits.
     authoring: {
       on: {
-        // START: fresh authoring only (phase null ≡ old idle); `done`
-        // keeps its own START (newDeckStartLegal: new-deck semantics)
-        START: { guard: "startLegal", actions: "start" },
-        RESEARCH_DONE: { guard: "researchLegal", actions: "recordResearch" },
-        // Replan mid-authoring: the plan is load-bearing (buildLegal checks
-        // built ids against it), so changing it must stay legal here
-        PLAN_DONE: { guard: "planLegal", actions: "recordPlan" },
-        // Fast path: one event carries the content; phases are optional
-        // announcements. The pipeline (build -> validate -> open) is what
-        // the machine enforces, not the authoring ceremony.
         BEGIN_BUILD: {
           guard: "buildLegal",
           target: "building",
@@ -479,32 +327,20 @@ export const slideDeckMachine = setup({
     },
     fixing: {
       on: {
-        // Retry loop: resubmit content (fixed) — guarded by buildLegal,
-        // which caps failed deck validations until RESET
         BEGIN_BUILD: {
           guard: "buildLegal",
           target: "building",
           actions: "beginBuild",
         },
-        // Replan mid-fix: phase-agnostic (≡ old fixing) — the plan is
-        // load-bearing for the retry loop, whatever phase led here
-        PLAN_DONE: { guard: "fixPlanLegal", actions: "recordPlan" },
         RESET: { target: "authoring", actions: "resetContext" },
       },
     },
     done: {
       on: {
-        // Rebuild with tweaked content stays in the same workflow
         BEGIN_BUILD: {
           guard: "buildLegal",
           target: "building",
           actions: "beginBuild",
-        },
-        // New deck: fresh authoring (phase researching), build history kept
-        START: {
-          guard: "newDeckStartLegal",
-          target: "authoring",
-          actions: "start",
         },
         RESET: { target: "authoring", actions: "resetContext" },
       },

@@ -12,7 +12,7 @@ itself lives in an XState machine with invoked services.
 The pipeline lives in the machine, driven as invoked services after a
 single `BEGIN_BUILD` — not as model-driven steps:
 
-- **Deterministic (machine-owned):** phase order, content prechecks
+- **Deterministic (machine-owned):** content-shape prechecks
   (non-empty title/nav/slides, size caps, `.html` output), fix-loop
   attempt cap, state order, service invocation order (build → validate)
 - **Judgment (model-owned, via legal events):** slide wording, nav
@@ -36,19 +36,13 @@ authoring → building → validating → done
          ↘ fixing (validation failure; BEGIN_BUILD retry loop)
 ```
 
-The authoring ceremony (start → research → plan → writing) is **one
-state** with the phase tracked in context (`phase: null | researching |
-planning | writing`) — **optional announcements**: the fast path (one
-`BEGIN_BUILD` from fresh `authoring`) is legal because what needs enforcing
-is the pipeline, not the ceremony. `RESET` from any state; in-flight
-services are stopped by state exit (late results have no handler and are
-dropped).
+`BEGIN_BUILD` is legal from `authoring`, `fixing`, and `done`; `RESET` from
+any state. In-flight services are stopped by state exit (late results have
+no handler and are dropped). The model tracks research and planning itself;
+`slide_deck_build` is the only authoring input.
 
 | Tool                | Effect                                                                    |
 | ------------------- | ------------------------------------------------------------------------- |
-| `slide_deck_start`  | records topic; phase → `researching` (fresh `authoring` or `done`; from `done` a NEW deck — authoring cleared, build history kept) |
-| `slide_deck_research` | records sources; phase → `planning` (research phase only)                |
-| `slide_deck_plan`   | records planned slide ids; phase → `writing` (replan legal mid-writing and mid-fix) |
 | `slide_deck_build`  | One event, full content → machine drives build → validate → `done` (opens the deck in the browser); failure lands in `fixing` with readable errors — resubmit fixed content with the same tool |
 | `slide_deck_status` | Snapshot + allowed next steps                                             |
 | `slide_deck_reset`  | Clear state, start over                                                   |
@@ -177,9 +171,9 @@ the `slide_deck_build` tool description:
 node test.ts
 ```
 
-20 machine tests: phases, fast path, service invocation inputs (evidence
-chain: build output → validate input), deck-vs-infra failure routing,
-attempt cap + RESET, in-flight illegality, RESET-wins-during-pipeline,
-rebuild/new-deck from `done`, unwired-stub guard, minimal content checks
-(structural checks delegated to the validator), replan legality from
-writing/fixing. No LLM.
+15 machine tests: authoring initial state, service invocation inputs
+(evidence chain: build output → validate input), deck-vs-infra failure
+routing, attempt cap + RESET, in-flight illegality,
+RESET-wins-during-pipeline, rebuild from `done`, unwired-stub guard,
+minimal content checks (structural checks delegated to the validator).
+No LLM.

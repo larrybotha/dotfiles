@@ -15,11 +15,8 @@ import {
 	type BuildServiceOutput,
 	countSlides,
 	initialContext,
-	planViolation,
-	researchViolation,
 	type SlideDeckContext,
 	slideDeckMachine,
-	startViolation,
 	type ValidateServiceInput,
 	type ValidateServiceOutput,
 } from "./machine.ts";
@@ -121,55 +118,12 @@ async function ok(name: string, fn: () => Promise<void> | void) {
 
 // --- initial state -----------------------------------------------------------
 
-await ok("authoring initial (phase null); phases and fast-path build are legal events", () => {
+await ok("authoring initial; BEGIN_BUILD legal, RESET legal", () => {
 	const a = makeActor(makeStubs());
 	assert.equal(a.getSnapshot().value, "authoring");
-	assert.equal(a.getSnapshot().context.phase, null);
-	assert.equal(a.getSnapshot().can({ type: "START", topic: "x" }), true);
-	// fresh (phase null ≡ old idle): ceremony events beyond START not yet legal
-	assert.equal(a.getSnapshot().can({ type: "RESEARCH_DONE", sources: ["s"] }), false);
-	assert.equal(a.getSnapshot().can({ type: "PLAN_DONE", slides: ["a"] }), false);
 	assert.equal(a.getSnapshot().can(beginBuild()), true);
-});
-
-// --- authoring phases --------------------------------------------------------
-
-await ok("START -> authoring/phase researching (topic recorded); empty topic rejected", () => {
-	const a = makeActor(makeStubs());
-	assert.notEqual(startViolation(""), null);
-	a.send({ type: "START", topic: "Telescopes" });
-	assert.equal(a.getSnapshot().value, "authoring");
-	assert.equal(a.getSnapshot().context.phase, "researching");
-	assert.equal(a.getSnapshot().context.topic, "Telescopes");
-	assert.equal(a.getSnapshot().can({ type: "START", topic: "again" }), false);
-	// phase researching ≡ old researching state: PLAN_DONE not yet legal
-	assert.equal(a.getSnapshot().can({ type: "PLAN_DONE", slides: ["a"] }), false);
-});
-
-await ok("RESEARCH_DONE -> authoring/phase planning; empty sources rejected", () => {
-	const a = makeActor(makeStubs());
-	a.send({ type: "START", topic: "t" });
-	assert.notEqual(researchViolation([]), null);
-	assert.equal(a.getSnapshot().can({ type: "RESEARCH_DONE", sources: [] }), false);
-	a.send({ type: "RESEARCH_DONE", sources: ["https://a", "file.md"] });
-	assert.equal(a.getSnapshot().value, "authoring");
-	assert.equal(a.getSnapshot().context.phase, "planning");
-	assert.deepEqual(a.getSnapshot().context.sources, ["https://a", "file.md"]);
-	// phase planning ≡ old planning state: re-announcing research done is illegal
-	assert.equal(a.getSnapshot().can({ type: "RESEARCH_DONE", sources: ["x"] }), false);
-});
-
-await ok("PLAN_DONE -> authoring/phase writing; empty/duplicate slides rejected", () => {
-	const a = makeActor(makeStubs());
-	a.send({ type: "START", topic: "t" });
-	a.send({ type: "RESEARCH_DONE", sources: ["s"] });
-	assert.notEqual(planViolation([]), null);
-	assert.notEqual(planViolation(["a", "a"]), null);
-	assert.equal(a.getSnapshot().can({ type: "PLAN_DONE", slides: [] }), false);
-	a.send({ type: "PLAN_DONE", slides: ["intro", "history"] });
-	assert.equal(a.getSnapshot().value, "authoring");
-	assert.equal(a.getSnapshot().context.phase, "writing");
-	assert.deepEqual(a.getSnapshot().context.plannedSlides, ["intro", "history"]);
+	assert.equal(a.getSnapshot().can({ type: "RESET" }), true);
+	assert.equal(a.getSnapshot().can({ type: "START" as never }), false);
 });
 
 // --- pipeline (invoke) ---------------------------------------------------------
@@ -193,14 +147,12 @@ await ok("happy path: BEGIN_BUILD -> building -> validating -> done; services re
 	assert.equal(countSlides(CONTENT.slidesHtml), 1);
 });
 
-await ok("fast path: BEGIN_BUILD legal from fresh authoring (no ceremony needed)", async () => {
+await ok("BEGIN_BUILD from fresh authoring runs the pipeline", async () => {
 	const stubs = makeStubs();
 	const a = makeActor(stubs);
 	a.send(beginBuild());
 	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
 	assert.equal(a.getSnapshot().value, "done");
-	// the pipeline never touches the ceremony phase
-	assert.equal(a.getSnapshot().context.phase, null);
 });
 
 await ok("build output carries the outPath evidence (different from submitted)", async () => {
@@ -230,9 +182,6 @@ await ok("validation failure (deck) -> fixing: errors recorded, attempt bumped, 
 	const ctx = a.getSnapshot().context;
 	assert.deepEqual(ctx.errors, ["✗ Nav data-slide with no matching slide id: ['x']"]);
 	assert.equal(ctx.validateAttempts, 1);
-	// fast-path fixing (phase null): replan stays legal — phase-agnostic (≡ old fixing)
-	assert.equal(ctx.phase, null);
-	assert.equal(a.getSnapshot().can({ type: "PLAN_DONE", slides: ["a"] }), true);
 	// retry with fixed content: builds history deduped, attempts kept
 	a.send(beginBuild());
 	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
@@ -321,7 +270,6 @@ await ok("BEGIN_BUILD illegal while building/validating (in-flight pipeline)", a
 	a.send(beginBuild());
 	await waitFor(a, (s) => s.matches("building"));
 	assert.equal(a.getSnapshot().can(beginBuild()), false);
-	assert.equal(a.getSnapshot().can({ type: "START", topic: "x" }), false);
 	release();
 	await waitFor(a, (s) => s.matches("validating"));
 	assert.equal(a.getSnapshot().can(beginBuild()), false);
@@ -363,20 +311,6 @@ await ok("done: BEGIN_BUILD rebuilds (tweaked content); builds history deduped",
 	assert.deepEqual(a.getSnapshot().context.builds, [OUT]); // same path, no dupe
 });
 
-await ok("done: START begins a new deck — authoring cleared, history kept", async () => {
-	const stubs = makeStubs();
-	const a = await buildOnce(stubs);
-	a.send({ type: "START", topic: "New Topic" });
-	assert.equal(a.getSnapshot().value, "authoring");
-	assert.equal(a.getSnapshot().context.phase, "researching");
-	const ctx = a.getSnapshot().context;
-	assert.equal(ctx.topic, "New Topic");
-	assert.deepEqual(ctx.sources, []);
-	assert.deepEqual(ctx.plannedSlides, []);
-	assert.equal(ctx.deck, null);
-	assert.deepEqual(ctx.builds, [OUT]); // history survives a new deck
-});
-
 await ok("RESET from done clears everything (builds history included)", async () => {
 	const stubs = makeStubs();
 	const a = await buildOnce(stubs);
@@ -409,10 +343,6 @@ await ok("buildViolation: structural checks are delegated to the validator", () 
 		buildViolation(ctx, { ...CONTENT, navHtml: "<nav/>", slidesHtml: "<p>no slides</p>" }),
 		null,
 	);
-	assert.equal(
-		buildViolation({ ...ctx, plannedSlides: ["z"] }, CONTENT),
-		null,
-	);
 	assert.match(String(buildViolation(ctx, { ...CONTENT, navHtml: "   " })), /navHtml is empty/);
 });
 
@@ -424,39 +354,6 @@ await ok("unwired machine: entering building lands in fixing with a readable err
 	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
 	assert.equal(a.getSnapshot().value, "fixing");
 	assert.match(a.getSnapshot().context.errors[0], /not wired/);
-});
-
-// --- authoring replan ------------------------------------------------------------
-
-await ok("PLAN_DONE replans from writing and fixing (plan is load-bearing)", async () => {
-	const stubs = makeStubs({
-		validate: async () => {
-			throw { errors: ["✗ broken"], cause: "deck" };
-		},
-	});
-	const a = makeActor(stubs);
-	a.send({ type: "START", topic: "t" });
-	a.send({ type: "RESEARCH_DONE", sources: ["s"] });
-	a.send({ type: "PLAN_DONE", slides: ["a"] });
-	assert.equal(a.getSnapshot().value, "authoring");
-	assert.equal(a.getSnapshot().context.phase, "writing");
-	// replan mid-authoring: adds "b"
-	a.send({ type: "PLAN_DONE", slides: ["a", "b"] });
-	assert.equal(a.getSnapshot().value, "authoring");
-	assert.equal(a.getSnapshot().context.phase, "writing");
-	assert.deepEqual(a.getSnapshot().context.plannedSlides, ["a", "b"]);
-	a.send(beginBuild({
-		slidesHtml:
-			'<div class="slide" id="slide-a"><p>x</p></div><div class="slide" id="slide-b"><p>y</p></div>',
-		navHtml:
-			'<a class="nav-item" data-slide="a">A</a><a class="nav-item" data-slide="b">B</a>',
-	}));
-	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
-	assert.equal(a.getSnapshot().value, "fixing");
-	// replan mid-fix
-	a.send({ type: "PLAN_DONE", slides: ["a"] });
-	assert.equal(a.getSnapshot().value, "fixing");
-	assert.deepEqual(a.getSnapshot().context.plannedSlides, ["a"]);
 });
 
 // -------------------------------------------------------------------------------
