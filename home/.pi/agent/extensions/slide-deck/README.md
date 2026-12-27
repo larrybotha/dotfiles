@@ -116,8 +116,10 @@ Structural validation is machine-side (validate.py: nav↔slide 1:1, slides
 inside `main`, no external deps). The editorial rules stay prompt-side, in
 the `slide_deck_build` tool description:
 
-- Read `templates/sidebar-deck.html` first — every CSS class, layout, and
-  JS hook is there; copy its nesting patterns exactly, invent nothing
+- The template CSS/JS is fixed; read the markup skeletons after
+  `<!-- ===== SIDEBAR ===== -->` in `templates/sidebar-deck.html`
+  (nav-category, regular slide, title page) and copy their class nesting
+  exactly, invent nothing
 - One `<div class="slide" id="slide-<slug>">` per topic; nav items use
   `data-slide="<slug>"` (bare slug; ids carry the `slide-` prefix) with a
   1:1 mapping and matching `onclick="goToSlide('<slug>')"`
