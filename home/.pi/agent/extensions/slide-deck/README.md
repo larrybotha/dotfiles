@@ -117,11 +117,6 @@ checked):
    unstyled; the drift is surfaced, never invisible (svg subtrees are
    skipped — embedded mermaid output is foreign)
 
-**Silent-overwrite guard (build.mjs + tool layer):** an existing foreign
-output file is never replaced without `overwrite: true`; a path this
-workflow itself built and validated is implicitly replaceable (the
-rebuild-tweaks flow stays free).
-
 Prebuild-rejected content burns no validation attempt (guards reject the
 event before the pipeline runs) — only failed native validations count.
 
@@ -153,7 +148,7 @@ the `slide_deck_build` tool description:
 `executors/` (override dir with `SLIDE_DECK_EXEC_DIR`):
 
 - `build.mjs` — JSON on stdin `{title, subtitle, navHtml, slidesHtml,
-  outPath}` → one-line JSON on stdout `{ok, outPath, slideCount, bytes}`.
+  outPath}` → one-line JSON on stdout `{ok, outPath}` (or `{ok:false, error}`).
   Template anchors (stable contract): `DECK_TITLE` / `DECK_SUBTITLE`
   placeholders, `<div class="nav-list" id="navList">`,
   `<div class="main" id="mainContent">`. Template path defaults to
@@ -194,5 +189,4 @@ chain: build output → validate input), deck-vs-infra failure routing,
 attempt cap + RESET, in-flight illegality, RESET-wins-during-pipeline,
 rebuild/new-deck from `done`, unwired-stub guard, nav↔slide prebuild
 fast-fail (duplicates/missing/orphan), plan conformance (unplanned
-rejected, trimming allowed), replan legality from writing/fixing,
-overwrite passthrough into the service input. No LLM.
+rejected, trimming allowed), replan legality from writing/fixing. No LLM.

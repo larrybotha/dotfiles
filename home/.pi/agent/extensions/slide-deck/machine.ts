@@ -71,8 +71,6 @@ export interface DeckContent {
   slidesHtml: string;
   /** Absolute output path for the built deck. */
   outPath: string;
-  /** Replace an existing output file (tool layer computes it: explicit param, or a path this machine itself built). */
-  overwrite?: boolean;
 }
 
 export interface SlideDeckLimits {
@@ -110,8 +108,6 @@ export type FailCause = "deck" | "infra";
 export type BuildServiceInput = DeckContent;
 export interface BuildServiceOutput {
   outPath: string;
-  slideCount: number;
-  bytes: number;
 }
 
 /** Validate service input: the built output (evidence carried from buildService output). */
@@ -534,7 +530,6 @@ export const slideDeckMachine = setup({
             navHtml: event.navHtml,
             slidesHtml: event.slidesHtml,
             outPath: event.outPath,
-            overwrite: event.overwrite,
           };
         },
         onDone: { target: "validating", actions: "buildDone" },

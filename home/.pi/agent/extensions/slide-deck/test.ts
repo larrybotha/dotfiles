@@ -49,7 +49,7 @@ function makeStubs(
 	const stubs: Stubs = {
 		buildInputs: [],
 		validateInputs: [],
-		buildNext: over.build ?? (async () => ({ outPath: OUT, slideCount: 1, bytes: 1 })),
+		buildNext: over.build ?? (async () => ({ outPath: OUT })),
 		validateNext:
 			over.validate ??
 			(async () => ({ slideCount: 1, message: "All checks passed (1 slides)" })),
@@ -208,7 +208,7 @@ await ok("fast path: BEGIN_BUILD legal from fresh authoring (no ceremony needed)
 
 await ok("build output carries the outPath evidence (different from submitted)", async () => {
 	const stubs = makeStubs({
-		build: async () => ({ outPath: OUT2, slideCount: 5, bytes: 2 }),
+		build: async () => ({ outPath: OUT2 }),
 	});
 	const a = await buildOnce(stubs);
 	// validating receives the BUILD's outPath, not the event's
@@ -236,7 +236,7 @@ await ok("validation failure (deck) -> fixing: errors recorded, attempt bumped, 
 	// fast-path fixing (phase null): replan stays legal — phase-agnostic (≡ old fixing)
 	assert.equal(ctx.phase, null);
 	assert.equal(a.getSnapshot().can({ type: "PLAN_DONE", slides: ["a"] }), true);
-	// retry with fixed content: builds history records both, attempts kept
+	// retry with fixed content: builds history deduped, attempts kept
 	a.send(beginBuild());
 	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
 	assert.equal(a.getSnapshot().value, "done");
@@ -272,7 +272,7 @@ await ok("build failure (always infra) -> fixing: attempt NOT bumped, retry lega
 			if (calls === 1) {
 				throw new Error("cannot read template");
 			}
-			return { outPath: OUT, slideCount: 1, bytes: 1 };
+			return { outPath: OUT };
 		},
 	});
 	const a = await buildOnce(stubs);
@@ -317,7 +317,7 @@ await ok("BEGIN_BUILD illegal while building/validating (in-flight pipeline)", a
 	const stubs = makeStubs({
 		build: async () => {
 			await gate;
-			return { outPath: OUT, slideCount: 1, bytes: 1 };
+			return { outPath: OUT };
 		},
 	});
 	const a = makeActor(stubs);
@@ -337,7 +337,7 @@ await ok("RESET during validating wins; late validate result is dropped, done no
 	const stubs = makeStubs({
 		build: async (input) => {
 			await gate;
-			return { outPath: input.outPath, slideCount: 1, bytes: 1 };
+			return { outPath: input.outPath };
 		},
 	});
 	const a = makeActor(stubs);
@@ -491,19 +491,6 @@ await ok("PLAN_DONE replans from writing and fixing (plan is load-bearing)", asy
 	a.send({ type: "PLAN_DONE", slides: ["a"] });
 	assert.equal(a.getSnapshot().value, "fixing");
 	assert.deepEqual(a.getSnapshot().context.plannedSlides, ["a"]);
-});
-
-await ok("overwrite flows through the event into the build service input", async () => {
-	const stubs = makeStubs();
-	const a = makeActor(stubs);
-	a.send({ ...beginBuild(), overwrite: true });
-	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
-	assert.equal(a.getSnapshot().value, "done");
-	assert.equal(stubs.buildInputs[0].overwrite, true);
-	// absent by default
-	a.send(beginBuild({ title: "Second" }));
-	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
-	assert.equal(stubs.buildInputs[1].overwrite, undefined);
 });
 
 // -------------------------------------------------------------------------------

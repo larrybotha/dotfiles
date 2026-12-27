@@ -326,7 +326,7 @@ function errorLines(stderr: string, fallback: string): string[] {
  */
 function runBuildExecutor(
 	content: DeckContent,
-): Promise<{ ok: boolean; outPath: string; slideCount: number; error: string | null }> {
+): Promise<{ ok: boolean; outPath: string; error: string | null }> {
 	return new Promise((resolve_) => {
 		const child = execFile(
 			"node",
@@ -340,7 +340,6 @@ function runBuildExecutor(
 					resolve_({
 						ok: false,
 						outPath: "",
-						slideCount: 0,
 						error: errorLines(stderr, `build.mjs produced no JSON (stdout: ${stdout.slice(0, 200)})`).join("\n"),
 					});
 					return;
@@ -349,14 +348,12 @@ function runBuildExecutor(
 					resolve_({
 						ok: true,
 						outPath: String(parsed.outPath),
-						slideCount: Number(parsed.slideCount) || 0,
 						error: null,
 					});
 				} else {
 					resolve_({
 						ok: false,
 						outPath: "",
-						slideCount: 0,
 						error: String(parsed.error ?? "build failed"),
 					});
 				}
@@ -434,8 +431,8 @@ export const wiredMachine = slideDeckMachine.provide({
 					log("ERROR", `build failed (infra): ${r.error?.split("\n")[0]}`);
 					throw { errors: [r.error ?? "build failed"], cause: "infra" } satisfies ValidateServiceFailure;
 				}
-				log("INFO", `build ok: ${r.outPath} (${r.slideCount} slides, template injected)`);
-				return { outPath: r.outPath, slideCount: r.slideCount, bytes: 0 };
+				log("INFO", `build ok: ${r.outPath} (template injected)`);
+				return { outPath: r.outPath };
 			},
 		),
 		validateService: fromPromise<ValidateServiceOutput, ValidateServiceInput>(
@@ -892,12 +889,6 @@ export default function (pi: ExtensionAPI) {
 					"Output .html path. Must stay inside the extension decks/ dir: relative paths resolve against decks/, absolute paths are honored only inside decks/. Default: decks/{date}-{slug}.html.",
 				}),
 			),
-			overwrite: Type.Optional(
-				Type.Boolean({
-					description:
-					"Replace an existing output file. Default: a foreign existing file is rejected (readable error); a path this workflow itself built and validated is implicitly replaceable (rebuild-tweaks flow).",
-				}),
-			),
 		}),
 
 		async execute(_toolCallId, params, _signal, onUpdate) {
@@ -917,17 +908,12 @@ export default function (pi: ExtensionAPI) {
 					};
 				}
 				const outPath = deckPath.path;
-				// Silent-overwrite guard: explicit param, or a path this machine
-				// itself built and validated (rebuild-tweaks flow stays free)
-				const overwrite =
-					params.overwrite === true || snap.context.builds.includes(outPath);
 				const content: DeckContent = {
 					title: params.title,
 					subtitle: params.subtitle,
 					navHtml: params.navHtml,
 					slidesHtml: params.slidesHtml,
 					outPath,
-					overwrite,
 				};
 				const violation = buildViolation(snap.context, content);
 				const canBuild = snap.can({
