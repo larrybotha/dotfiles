@@ -560,7 +560,7 @@ function resolveDeckPath(
 
 /** Editorial content rules (prompt-side ownership — structural checks are machine-side). */
 const CONTENT_RULES = `Content rules (editorial wording is yours; structure is machine-checked):
-- The template CSS/JS is fixed; read the markup skeletons after `<!-- ===== SIDEBAR ===== -->` in ${join(EXT_DIR, "templates", "sidebar-deck.html")} (nav-category, regular slide, title page) and copy their class nesting exactly.
+- The template CSS/JS is fixed; read the markup skeletons after the SIDEBAR marker in ${join(EXT_DIR, "templates", "sidebar-deck.html")} (nav-category, regular slide, title page) and copy their class nesting exactly.
 - One <div class="slide" id="slide-<slug>"> per topic; nav items use data-slide="<slug>" (bare slug; ids carry the slide- prefix) and onclick="goToSlide('<slug>')" matching data-slide — the validator rejects mismatches (dead clicks) and duplicates.
 - Title-page slides (class="slide slide-title-page": hero-icon + subtitle + feature-grid) are exempt from the tag/description rules.
 - Every other slide opens with <div class="description"> (what and why, before prompts/key-points/code-block) and carries <span class="ext-tag tag-<category>">.
