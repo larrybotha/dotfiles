@@ -174,9 +174,13 @@ be a `uv`-runnable PEP 723 script):
 node test.ts
 ```
 
-18 machine tests: authoring initial state, service invocation inputs
-(evidence chain: build output → validate input), deck-vs-infra failure
-routing, attempt cap + RESET, success resets the attempt budget, CANCEL
-from in-flight states, in-flight illegality, RESET-wins-during-pipeline,
-rebuild from `done`, unwired-stub guard, minimal content checks (structural
-checks delegated to the validator). No LLM.
+25 tests (22 without `uv`; machine stubs + executor probes): authoring initial state, service
+invocation inputs (evidence chain: build output → validate input),
+deck-vs-infra failure routing, attempt cap + RESET, success resets the
+attempt budget, CANCEL from in-flight states, in-flight illegality,
+RESET-wins-during-pipeline, rebuild from `done`, unwired-stub guard,
+minimal content checks, snapshot round-trip/unknown-state assumption,
+no `overwrite` input; build.mjs injection safety + overwrite/retry;
+validate.py single-quote/@import-prose acceptance, deck failures exit 3
+(tag, nav mismatch, zero slides, external link), title-page exemption.
+Validator probes skip with a note if `uv` is not installed. No LLM.

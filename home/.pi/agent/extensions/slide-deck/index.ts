@@ -44,6 +44,7 @@ import {
 	type BuildServiceOutput,
 	buildViolation,
 	type DeckContent,
+	restoredSnapshotViolation,
 	type SlideDeckContext,
 	type SlideDeckEvent,
 	type SlideDeckLimits,
@@ -189,19 +190,8 @@ function createSlideDeckActor(
 	// XState stores restore failures on the snapshot (status "error") and
 	// throws them asynchronously from start(); surface them synchronously so
 	// restoreActor can fall back to a fresh actor.
-	const restored = a.getSnapshot() as unknown as {
-		status?: string;
-		error?: unknown;
-		context?: { limits?: { maxValidateAttempts?: unknown } };
-	};
-	if (restored.status === "error") {
-		throw restored.error instanceof Error
-			? restored.error
-			: new Error(String(restored.error ?? "invalid snapshot"));
-	}
-	if (!Number.isInteger(restored.context?.limits?.maxValidateAttempts)) {
-		throw new Error("snapshot context missing limits");
-	}
+	const violation = restoredSnapshotViolation(a.getSnapshot());
+	if (violation) throw new Error(violation);
 	a.start();
 	setActor(a);
 	return a;

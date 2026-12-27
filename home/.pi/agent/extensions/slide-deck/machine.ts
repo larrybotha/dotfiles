@@ -159,6 +159,24 @@ export function buildViolation(
 // Helpers for executor evidence in events
 // ---------------------------------------------------------------------------
 
+/** Check a snapshot created from persisted state before starting it. */
+export function restoredSnapshotViolation(snapshot: unknown): string | null {
+  const s = snapshot as {
+    status?: string;
+    error?: unknown;
+    context?: { limits?: { maxValidateAttempts?: unknown } };
+  };
+  if (s?.status === "error") {
+    return s.error instanceof Error
+      ? s.error.message
+      : String(s.error ?? "invalid snapshot");
+  }
+  if (!Number.isInteger(s?.context?.limits?.maxValidateAttempts)) {
+    return "snapshot context missing limits";
+  }
+  return null;
+}
+
 /** Normalize an unknown service-error output into readable failure data. */
 export function failureOf(output: unknown): ValidateServiceFailure {
   // Only a shaped failure carrying a KNOWN cause is trusted: a non-shaped
