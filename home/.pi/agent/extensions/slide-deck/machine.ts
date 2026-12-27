@@ -164,6 +164,7 @@ export function restoredSnapshotViolation(snapshot: unknown): string | null {
   const s = snapshot as {
     status?: string;
     error?: unknown;
+    value?: unknown;
     context?: { limits?: { maxValidateAttempts?: unknown } };
   };
   if (s?.status === "error") {
@@ -173,6 +174,9 @@ export function restoredSnapshotViolation(snapshot: unknown): string | null {
   }
   if (!Number.isInteger(s?.context?.limits?.maxValidateAttempts)) {
     return "snapshot context missing limits";
+  }
+  if (s?.value === "building" || s?.value === "validating") {
+    return "snapshot captured mid-pipeline (unsettled)";
   }
   return null;
 }

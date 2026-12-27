@@ -174,6 +174,9 @@ be a `uv`-runnable PEP 723 script):
 node test.ts
 ```
 
+After changing extension code, run `/reload` in the current Pi session to load
+the new version.
+
 25 tests (22 without `uv`; machine stubs + executor probes): authoring initial state, service
 invocation inputs (evidence chain: build output → validate input),
 deck-vs-infra failure routing, attempt cap + RESET, success resets the

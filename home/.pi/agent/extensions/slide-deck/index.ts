@@ -745,7 +745,7 @@ export default function (pi: ExtensionAPI) {
 					);
 					return {
 						content: text(
-							`Deck built and validated: ${outPath}\nValidated: ${ctxNow.deck?.slideCount ?? "?"} slides, nav 1:1, self-contained. Deck ${opened.ok ? "opened in the browser" : `NOT opened (${opened.error} — open it manually)`}.\n${statusLine(ctxNow)}\n${allowedNext()}`,
+							`Deck built and validated: ${outPath}\nValidated: ${ctxNow.deck?.slideCount ?? "?"} slides, nav 1:1, external-dependency checks passed. Deck ${opened.ok ? "opened in the browser" : `NOT opened (${opened.error} — open it manually)`}.\n${statusLine(ctxNow)}\n${allowedNext()}`,
 						),
 						details: detailsFor("build", { file: basename(outPath) }),
 					};
@@ -757,7 +757,7 @@ export default function (pi: ExtensionAPI) {
 					: "unknown failure";
 				return {
 					content: text(
-						`Deck failed validation — fix the content and resubmit via slide_deck_build (same tool, fixed navHtml/slidesHtml):\n${errors}\n${statusLine(ctxNow)}\n${allowedNext()}`,
+						`Build failed — address the errors and resubmit via slide_deck_build:\n${errors}\n${statusLine(ctxNow)}\n${allowedNext()}`,
 					),
 					details: detailsFor("build", {
 						error: errors.split("\n")[0] ?? "validation failed",

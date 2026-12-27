@@ -461,6 +461,10 @@ await ok("persisted snapshot round-trips; restore guard rejects unknown state / 
 	delete noLimits.context.limits;
 	const c = createActor(slideDeckMachine, { snapshot: noLimits });
 	assert.match(String(restoredSnapshotViolation(c.getSnapshot())), /missing limits/);
+	const midPipeline = JSON.parse(JSON.stringify(snap));
+	midPipeline.value = "building";
+	const d = createActor(slideDeckMachine, { snapshot: midPipeline });
+	assert.match(String(restoredSnapshotViolation(d.getSnapshot())), /mid-pipeline/);
 });
 
 await ok("BEGIN_BUILD input has no overwrite field", async () => {
