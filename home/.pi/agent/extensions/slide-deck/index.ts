@@ -25,19 +25,11 @@
  * the conversation branch (rewind/branch-safe).
  */
 import { execFile } from "node:child_process";
-import {
-	appendFileSync,
-	mkdirSync,
-	readFileSync,
-	writeFileSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type {
-	AgentToolUpdateCallback,
-	ExtensionAPI,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import {
@@ -52,7 +44,6 @@ import {
 	type BuildServiceOutput,
 	buildViolation,
 	type DeckContent,
-	initialContext,
 	type SlideDeckContext,
 	type SlideDeckEvent,
 	type SlideDeckLimits,
@@ -614,10 +605,10 @@ export default function (pi: ExtensionAPI) {
 		namespace: { name: "slide-deck", description: "HTML slide-deck workflow: build, status, reset" },
 		description:
 			"Build and validate a self-contained HTML slide deck — one event carries the full content, the machine drives the pipeline " +
-			"(copy templates/sidebar-deck.html + inject -> html5lib validator validation -> opens the deck in the browser on success). " +
+			"(copy templates/sidebar-deck.html + inject -> html5lib validation -> opens the deck in the browser on success). " +
 			"navHtml and slidesHtml are hand-written HTML blocks following the template's classes. " +
 			`${CONTENT_RULES} ` +
-			"Out-of-date decks fail validation with readable errors — resubmit the fixed content with the same tool (retry loop, capped per deck; a successful validation resets the count). " +
+			"Invalid decks fail validation with readable errors — resubmit the fixed content with the same tool (retry loop, capped per deck; a successful validation resets the count). " +
 			"outPath defaults to the extension's decks/ dir; agent-supplied paths are clamped to it.",
 		parameters: Type.Object({
 			title: Type.String({ description: "Deck title (sidebar header + <title>)" }),

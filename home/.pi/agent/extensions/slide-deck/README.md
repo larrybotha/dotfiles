@@ -47,9 +47,12 @@ no handler and are dropped). The model tracks research and planning itself;
 | `slide_deck_status` | Snapshot + allowed next steps                                             |
 | `slide_deck_reset`  | Clear state, start over                                                   |
 
-Output defaults to `decks/{yyyy-mm-dd}-{slug}.html` (scratch intermediates
-in `decks/scratch/`). `outPath` is clamped to the extension `decks/` dir:
+Output defaults to `decks/{yyyy-mm-dd}-{slug}.html`; subdirectories such as
+`scratch/x.html` are allowed under `decks/`. `outPath` is clamped to the
+extension `decks/` dir:
 relative paths resolve under `decks/`, absolute paths outside it are rejected.
+The clamp is lexical (no symlink resolution); `decks/` is extension-owned,
+single-user storage.
 
 `/slidedeck` (or `/slidedeck status`) shows state; `/slidedeck footer` toggles
 the live footer line (off by default, or `SLIDE_DECK_FOOTER=1`);
@@ -101,8 +104,8 @@ Structural checks live in the validator only.
    is the what+why
 6. tag taxonomy: every `tag-*` class must be one the template CSS defines
    (curated set — safety, tool, command, ui, render, prompt, git, session,
-   game, system, provider); adding a colour to the template CSS extends the
-   set automatically
+   game, system, provider); each `ext-tag` span carries exactly one `tag-*`
+   class; adding a colour to the template CSS extends the set automatically
 
 Content rejected before the pipeline burns no validation attempt — only
 failed native validations count.
@@ -117,15 +120,18 @@ the `slide_deck_build` tool description:
   JS hook is there; copy its nesting patterns exactly, invent nothing
 - One `<div class="slide" id="slide-<slug>">` per topic; nav items use
   `data-slide="<slug>"` (bare slug; ids carry the `slide-` prefix) with a
-  1:1 mapping
-- Every slide opens with `<div class="description">` explaining what and
-  why, before anything else
+  1:1 mapping and matching `onclick="goToSlide('<slug>')"`
+- Every slide except title pages (`class="slide slide-title-page"`) opens
+  with `<div class="description">` explaining what and why, before anything
+  else, and carries one curated category tag
+  `<span class="ext-tag tag-<category>">`
 - Actionable examples in `<div class="prompts">`; real runnable code in
-  `<div class="code-block">` (no ellipsis); 2-4 key takeaways in
-  `<div class="key-points">`; category tag
-  `<span class="ext-tag tag-<category>">` on every slide
+  `<div class="code-block">` (no ellipsis, escape `<` and `&` in samples);
+  2-4 key takeaways in `<div class="key-points">`
 - `<div class="sources">` with at least one `<a href>` link on every
-  slide
+  slide (title pages included)
+- Classes outside the template CSS render unstyled — prefer the template's
+  vocabulary (only `tag-*` categories are validated)
 - No external dependencies of any kind (no CDN, `@import`, Google
   Fonts); no new CSS custom properties; strong highlights the noun, not
   the verb
@@ -145,12 +151,11 @@ be a `uv`-runnable PEP 723 script):
 - `validate.py OUTPUT.html` — exit `0` valid, `3` invalid deck (readable
   `✗` errors on stdout), `2` infra. Invoked as
   `uv run --quiet --script validate.py OUTPUT.html`; uv caches the declared
-  dependencies (no image build). Template path for the tag whitelist is
-  fixed relative to the script
-- `validate.py` (PEP 723 inline deps: beautifulsoup4 + html5lib) — parser
-  mirrors browser DOM construction; checks above; data-slide values compare
-  against slide ids through the `slide-` prefix (the template's own
-  `goToSlide` convention)
+  PEP 723 deps (beautifulsoup4 + html5lib, no image build). Parser mirrors
+  browser DOM construction; checks above; data-slide values compare against
+  slide ids through the `slide-` prefix (the template's own `goToSlide`
+  convention). Template path for the tag whitelist is fixed relative to the
+  script
 
 ## Env vars
 
@@ -171,7 +176,7 @@ node test.ts
 
 18 machine tests: authoring initial state, service invocation inputs
 (evidence chain: build output → validate input), deck-vs-infra failure
-routing, attempt cap + RESET, success resets the attempt budget, CANCEL from in-flight states, in-flight illegality,
-RESET-wins-during-pipeline, rebuild from `done`, unwired-stub guard,
-minimal content checks (structural checks delegated to the validator).
-No LLM.
+routing, attempt cap + RESET, success resets the attempt budget, CANCEL
+from in-flight states, in-flight illegality, RESET-wins-during-pipeline,
+rebuild from `done`, unwired-stub guard, minimal content checks (structural
+checks delegated to the validator). No LLM.
