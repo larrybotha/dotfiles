@@ -64,15 +64,19 @@ the watchdog on orphan/not-settled paths.
 ### Session persistence
 
 Default `persistSession: true` spawns with `--session-dir` pointing at
-`~/.pi/agent/rpc-delegate-sessions` (override with `RPC_DELEGATE_SESSION_DIR`),
-isolated from pi's normal session store so child transcripts never mix into
-`/resume`. Persisted sessions store the full task, appended system prompt, tool
-calls/results and assistant transcript on disk; the extension never deletes
-these files — retention and cleanup belong to the caller. Set
-`persistSession: false` to spawn `pi --mode rpc --no-session` (in-memory, never
-resumable). Manual inspection/resume uses that directory explicitly (e.g.
-`pi --session-dir ~/.pi/agent/rpc-delegate-sessions --resume`); resumability is
-not controlled by this tool.
+`~/.pi/agent/rpc-delegate-sessions/--<cwd-slug>--` (override root with
+`RPC_DELEGATE_SESSION_DIR`). The per-project slug mirrors pi's own
+`getDefaultSessionDirPath` strategy (`--` + absolute cwd with leading slash
+stripped and separators/colons replaced by `-` + `--`), keeping projects
+separate and isolated from pi's normal session store so child transcripts
+never mix into `/resume`. Persisted sessions store the full task, appended
+system prompt, tool calls/results and assistant transcript on disk; the
+extension never deletes these files — retention and cleanup belong to the
+caller. Set `persistSession: false` to spawn `pi --mode rpc --no-session`
+(in-memory, never resumable). Manual inspection/resume targets the project
+subdir explicitly (e.g.
+`pi --session-dir ~/.pi/agent/rpc-delegate-sessions/--Users-larrybotha-projects-dotfiles-- --resume`);
+resumability is not controlled by this tool.
 
 The handshake `get_state.sessionFile` is surfaced as `childSessionFile` in
 result details and the run facts (`session file`). That path is a locator, not
@@ -80,7 +84,7 @@ a guarantee: pi writes the JSONL lazily, so early failure may report a path
 that does not exist. After child shutdown the stop service verifies existence
 and reports `childSessionFileExists` (run fact labels a missing file `(not
 written)`; a requested session with no handshake path shows `unavailable
-(requested)`). `get_session_stats` usage/cost works for both modes. Persistent
+(requested)`). Result includes the per-project path in `childSessionFile`. `get_session_stats` usage/cost works for both modes. Persistent
 children can be exported manually to HTML with `pi --export <childSessionFile>
 [output.html]` (the extension itself only collects stats; `--no-session`
 children cannot be exported — protocol limitation).
