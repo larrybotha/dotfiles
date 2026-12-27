@@ -683,7 +683,7 @@ export default function (pi: ExtensionAPI) {
 			"(copy templates/sidebar-deck.html + inject -> html5lib validator validation -> opens the deck in the browser on success). " +
 			"navHtml and slidesHtml are hand-written HTML blocks following the template's classes. " +
 			`${CONTENT_RULES} ` +
-			"Out-of-date decks fail validation with readable errors — resubmit the fixed content with the same tool (retry loop, capped). " +
+			"Out-of-date decks fail validation with readable errors — resubmit the fixed content with the same tool (retry loop, capped per deck; a successful validation resets the count). " +
 			"outPath defaults to the extension's decks/ dir; agent-supplied paths are clamped to it.",
 		parameters: Type.Object({
 			title: Type.String({ description: "Deck title (sidebar header + <title>)" }),

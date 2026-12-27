@@ -22,7 +22,7 @@
  *     buildService ok             building -> validating (outPath evidence)
  *     buildService error (infra)  building -> fixing (attempt untouched)
  *   validating: invoke validateService
- *     ok                          validating -> done (opens tool-side)
+ *     ok                          validating -> done (attempts reset, opens tool-side)
  *     fail cause "deck"           validating -> fixing (errors, attempt +1)
  *     fail cause "infra"          validating -> fixing (attempt untouched)
  *   RESET                         any -> authoring (context cleared; in-flight
@@ -66,7 +66,7 @@ export interface SlideDeckContext {
   outPath: string | null;
   /** Last problems (validation errors / pipeline failures); cleared on success. */
   errors: string[];
-  /** Failed validations — capped separately from successes; cleared only by RESET. */
+  /** Failed validations for the current deck; reset on success or RESET. */
   validateAttempts: number;
   /** Successfully validated output paths (history). */
   builds: string[];
@@ -249,6 +249,7 @@ export const slideDeckMachine = setup({
           ? context.builds
           : [...context.builds, outPath],
         errors: [],
+        validateAttempts: 0,
       };
     }),
     validateFailed: assign(({ context, event }) => {

@@ -182,11 +182,11 @@ await ok("validation failure (deck) -> fixing: errors recorded, attempt bumped, 
 	const ctx = a.getSnapshot().context;
 	assert.deepEqual(ctx.errors, ["✗ Nav data-slide with no matching slide id: ['x']"]);
 	assert.equal(ctx.validateAttempts, 1);
-	// retry with fixed content: builds history deduped, attempts kept
+	// retry with fixed content: builds history deduped, success resets attempts
 	a.send(beginBuild());
 	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
 	assert.equal(a.getSnapshot().value, "done");
-	assert.equal(a.getSnapshot().context.validateAttempts, 1);
+	assert.equal(a.getSnapshot().context.validateAttempts, 0);
 	assert.deepEqual(a.getSnapshot().context.builds, [OUT]);
 });
 
@@ -254,6 +254,29 @@ await ok("attempt cap: exhausted deck validations block BEGIN_BUILD until RESET"
 	assert.deepEqual(a.getSnapshot().context, initialContext(LIMITS));
 	assert.equal(a.getSnapshot().can(beginBuild()), true);
 	assert.equal(calls, LIMITS.maxValidateAttempts);
+});
+
+await ok("successful validation resets the failed-validation budget", async () => {
+	let fail = true;
+	const stubs = makeStubs({
+		validate: async () => {
+			if (fail) throw { errors: ["✗ broken"], cause: "deck" };
+			return { slideCount: 1, message: "All checks passed (1 slides)" };
+		},
+	});
+	const a = await buildOnce(stubs);
+	assert.equal(a.getSnapshot().context.validateAttempts, 1);
+	fail = false;
+	a.send(beginBuild());
+	await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
+	assert.equal(a.getSnapshot().context.validateAttempts, 0);
+	fail = true;
+	for (let i = 0; i < LIMITS.maxValidateAttempts; i++) {
+		a.send(beginBuild());
+		await waitFor(a, (s) => s.matches("done") || s.matches("fixing"));
+	}
+	assert.equal(a.getSnapshot().context.validateAttempts, LIMITS.maxValidateAttempts);
+	assert.equal(a.getSnapshot().can(beginBuild()), false);
 });
 
 await ok("BEGIN_BUILD illegal while building/validating (in-flight pipeline)", async () => {

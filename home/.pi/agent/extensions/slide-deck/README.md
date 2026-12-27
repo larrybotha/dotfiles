@@ -71,7 +71,7 @@ checked):
 - validate.sh exit codes: `0` valid, `1` invalid deck, `2` infra
   (missing validator runtime and unexpected codes map to 2 inside the script)
 - machine: deck failures record the errors, bump the attempt count
-  (capped — `slide_deck_reset` to start over), land in `fixing`; infra
+  (capped per deck; a successful validation resets the count, `slide_deck_reset` clears it), land in `fixing`; infra
   failures record the errors but burn no attempt — retry is legal
   immediately
 - build failures are always infra (the template/IO broke; the content was
@@ -155,7 +155,7 @@ the `slide_deck_build` tool description:
 
 | Var                                 | Default            | Effect                          |
 | ----------------------------------- | ------------------ | ------------------------------- |
-| `SLIDE_DECK_MAX_VALIDATE_ATTEMPTS`  | 8                  | Failed-validation cap           |
+| `SLIDE_DECK_MAX_VALIDATE_ATTEMPTS`  | 8                  | Per-deck failed-validation cap  |
 | `SLIDE_DECK_SCRIPT_TIMEOUT_MS`      | 300000             | Per-executor timeout            |
 | `SLIDE_DECK_SETTLE_TIMEOUT_MS`      | 2×script + 60s     | Whole-pipeline settle timeout   |
 | `SLIDE_DECK_EXEC_DIR`               | `executors/`       | Executor dir (swappable)        |
@@ -171,9 +171,9 @@ the `slide_deck_build` tool description:
 node test.ts
 ```
 
-15 machine tests: authoring initial state, service invocation inputs
+16 machine tests: authoring initial state, service invocation inputs
 (evidence chain: build output → validate input), deck-vs-infra failure
-routing, attempt cap + RESET, in-flight illegality,
+routing, attempt cap + RESET, success resets the attempt budget, in-flight illegality,
 RESET-wins-during-pipeline, rebuild from `done`, unwired-stub guard,
 minimal content checks (structural checks delegated to the validator).
 No LLM.
