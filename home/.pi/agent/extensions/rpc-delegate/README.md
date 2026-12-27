@@ -64,19 +64,28 @@ the watchdog on orphan/not-settled paths.
 ### Session persistence
 
 Default `persistSession: true` spawns with `--session-dir` pointing at
-`~/.pi/agent/rpc-delegate-sessions/--<cwd-slug>--` (override root with
-`RPC_DELEGATE_SESSION_DIR`). The per-project slug mirrors pi's own
-`getDefaultSessionDirPath` strategy (`--` + absolute cwd with leading slash
-stripped and separators/colons replaced by `-` + `--`), keeping projects
-separate and isolated from pi's normal session store so child transcripts
-never mix into `/resume`. Persisted sessions store the full task, appended
-system prompt, tool calls/results and assistant transcript on disk; the
-extension never deletes these files — retention and cleanup belong to the
-caller. Set `persistSession: false` to spawn `pi --mode rpc --no-session`
-(in-memory, never resumable). Manual inspection/resume targets the project
-subdir explicitly (e.g.
+`<agent-dir>/rpc-delegate-sessions/--<cwd-slug>--` (agent dir defaults to
+`~/.pi/agent`, honors `PI_CODING_AGENT_DIR`; override root with
+`RPC_DELEGATE_SESSION_DIR`, relative and `~` values normalized to absolute).
+The per-project slug mirrors pi's own `getDefaultSessionDirPath` strategy
+(`--` + absolute cwd with leading slash stripped and separators/colons replaced
+by `-` + `--`), keeping projects separate and isolated from pi's normal session
+store so child transcripts never mix into `/resume`. Persisted sessions store
+the full task, appended system prompt, tool calls/results and assistant
+transcript on disk; the extension never deletes these files — retention and
+cleanup belong to the caller. Set `persistSession: false` to spawn
+`pi --mode rpc --no-session` (in-memory, never resumable). Manual
+inspection/resume targets the project subdir explicitly (e.g.
 `pi --session-dir ~/.pi/agent/rpc-delegate-sessions/--Users-larrybotha-projects-dotfiles-- --resume`);
 resumability is not controlled by this tool.
+
+Session dirs are chmod 0700 on every spawn; keep override roots private.
+Prune old transcripts manually if desired (default: never deleted):
+`find ~/.pi/agent/rpc-delegate-sessions -name '*.jsonl' -mtime +30 -delete`.
+Legacy flat files from before per-project slugs sit at the root; move each
+under the slug for its header `cwd` if you want them grouped. When `~/.pi` is
+versioned (e.g. dotfiles symlink/hardlink), keep `rpc-delegate-sessions/`
+gitignored. Symlinked cwds produce distinct slugs, matching pi's behavior.
 
 The handshake `get_state.sessionFile` is surfaced as `childSessionFile` in
 result details and the run facts (`session file`). That path is a locator, not
