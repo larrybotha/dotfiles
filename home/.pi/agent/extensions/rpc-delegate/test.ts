@@ -363,9 +363,10 @@ await ok("default persistSession is on; false opts into ephemeral", () => {
 	assert.equal(DEFAULT_PERSIST_SESSION, true);
 });
 
-await ok("childArgs: persistSession false -> --no-session; true uses dedicated --session-dir", () => {
+await ok("childArgs: persistSession false -> --no-session; true uses per-project --session-dir", () => {
 	const base = {
 		sessionId: "s",
+		workingDir: "/tmp/work/project-a",
 		provider: null,
 		model: null,
 		tools: null,
@@ -373,10 +374,12 @@ await ok("childArgs: persistSession false -> --no-session; true uses dedicated -
 		agentPrompt: null,
 	};
 	const prev = process.env.RPC_DELEGATE_SESSION_DIR;
-	const dir = agentTmpDir();
+	const root = agentTmpDir();
+	const expected = path.join(root, "--tmp-work-project-a--");
 	try {
-		process.env.RPC_DELEGATE_SESSION_DIR = dir;
-		assert.equal(delegateSessionDir(), dir);
+		process.env.RPC_DELEGATE_SESSION_DIR = root;
+		assert.equal(delegateSessionDir("/tmp/work/project-a"), expected);
+		assert.equal(delegateSessionDir("/Users/foo/bar:baz"), path.join(root, "--Users-foo-bar-baz--"));
 		const ephemeral = childArgs({ ...base, persistSession: false });
 		assert.ok(ephemeral.includes("--no-session"));
 		assert.equal(ephemeral.includes("--session-dir"), false);
@@ -384,9 +387,9 @@ await ok("childArgs: persistSession false -> --no-session; true uses dedicated -
 		assert.equal(persisted.includes("--no-session"), false);
 		const i = persisted.indexOf("--session-dir");
 		assert.notEqual(i, -1);
-		assert.equal(persisted[i + 1], dir);
-		assert.equal(fs.statSync(dir).isDirectory(), true);
-		assert.equal(ensureDelegateSessionDir(), dir);
+		assert.equal(persisted[i + 1], expected);
+		assert.equal(fs.statSync(expected).isDirectory(), true);
+		assert.equal(ensureDelegateSessionDir(base.workingDir), expected);
 	} finally {
 		if (prev === undefined) delete process.env.RPC_DELEGATE_SESSION_DIR;
 		else process.env.RPC_DELEGATE_SESSION_DIR = prev;
