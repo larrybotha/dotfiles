@@ -73,10 +73,10 @@ export function childArgs(input: {
 	persistSession: boolean;
 }): string[] {
 	// Spawn flags: --no-extensions disables discovery while explicit
-	// --extension paths still load; --no-session is the ephemeral default,
-	// while persistSession opts into a saved JSONL session in the dedicated
-	// directory; --name tags the child for debugging; provider/model are
-	// pinned when supplied.
+	// --extension paths still load; persistSession saves JSONL in the
+	// dedicated directory, while false opts into ephemeral --no-session;
+	// --name tags the child for debugging; provider/model are pinned when
+	// supplied.
 	const args = ["--mode", "rpc", "--no-extensions", "--name", input.sessionId];
 	if (input.persistSession) {
 		args.push("--session-dir", ensureDelegateSessionDir());

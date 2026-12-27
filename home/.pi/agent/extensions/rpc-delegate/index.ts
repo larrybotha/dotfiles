@@ -1,8 +1,9 @@
 /**
  * RPC-delegate extension — state-machine-enforced RPC supervision.
  *
- * Delegate a task to an ephemeral child pi (`pi --mode rpc --no-session`
- * by default; `persistSession: true` keeps the child's JSONL session)
+ * Delegate a task to a child pi (`pi --mode rpc`; persists its JSONL session
+ * in a dedicated dir by default; `persistSession: false` spawns ephemeral
+ * `--no-session`)
  * supervised through the raw JSONL RPC protocol: mid-flight evidence (tool
  * activity, final assistant text), honest outcomes from the event stream
  * (agent_settled ≠ success — the final assistant stopReason decides), and
@@ -20,11 +21,11 @@
  * - index.ts (this file) — registers rpc_delegate_task, wires the real
  *   services around the machine, builds results from the snapshot.
  *
- * One child per call, so `agent_settled` attribution is unambiguous.
- * `--no-session` by default (in-memory, never resumable); `persistSession:
- * true` saves the child JSONL in the dedicated delegate session directory
- * (never auto-deleted). No monitor/attach: debugging is the bounded evidence
- * in the result.
+ * One child per call, so `agent_settled` attribution is unambiguous. The
+ * child JSONL is saved in the dedicated delegate session directory by default
+ * (never auto-deleted); `persistSession: false` opts into `--no-session`
+ * (in-memory, never resumable). No monitor/attach: debugging is the bounded
+ * evidence in the result.
  * Deadline/abort outcomes DO collect artifacts (explicit policy — partial
  * work is evidence).
  */
@@ -48,7 +49,7 @@ import {
 	paramsViolation,
 	statusOf,
 } from "./machine.ts";
-import { DEFAULT_TIMEOUT, STALL_GAP_MS, STATUS_UPDATE_MS, TOOL_DESCRIPTION, toolParameters } from "./schema.ts";
+import { DEFAULT_PERSIST_SESSION, DEFAULT_TIMEOUT, STALL_GAP_MS, STATUS_UPDATE_MS, TOOL_DESCRIPTION, toolParameters } from "./schema.ts";
 import { agentPromptPath, codemodeWarning, selfLoadWarnings, resolvePiBinary, WATCHDOG } from "./spawn.ts";
 import { wiredMachine } from "./services.ts";
 import {
@@ -218,7 +219,7 @@ export default function (pi: ExtensionAPI) {
 		name: "rpc_delegate_task",
 		label: "RPC Delegate",
 		exposure: "deferred",
-		namespace: { name: "rpc-delegate", description: "Delegate a task to a supervised child pi over RPC (ephemeral by default; optional persisted session)" },
+		namespace: { name: "rpc-delegate", description: "Delegate a task to a supervised child pi over RPC (persisted session by default; opt-out ephemeral)" },
 		description: TOOL_DESCRIPTION,
 		parameters: toolParameters(agentParamDescription),
 
@@ -237,7 +238,7 @@ export default function (pi: ExtensionAPI) {
 				agentPrompt,
 				archetype,
 				artifactPolicy = "stopReason",
-				persistSession = false,
+				persistSession = DEFAULT_PERSIST_SESSION,
 			} = params;
 
 			const workingDir = taskCwd ?? ctx.cwd;

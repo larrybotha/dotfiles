@@ -1,7 +1,8 @@
 /**
  * RPC-delegate lifecycle machine — one child per rpc_delegate_task call.
  *
- * Supervises a child pi (`pi --mode rpc --no-session`) through:
+ * Supervises a child pi (`pi --mode rpc`; persisted JSONL by default,
+ * `--no-session` when persistSession is false) through:
  * spawn → handshake (get_state) → prompt → run (event-driven) →
  * collect → stop (orderly shutdown ladder) → final outcome.
  *
@@ -132,7 +133,7 @@ export interface RequestSpec {
 	/** Delegation id (also passed as the child's --name). */
 	sessionId: string;
 	/** Persist the child's session JSONL into the dedicated delegate session
-	 *  dir (instead of --no-session). Default false. */
+	 *  dir. Default true; false spawns with --no-session. */
 	persistSession: boolean;
 	task: string;
 	agentPrompt: string | null;
