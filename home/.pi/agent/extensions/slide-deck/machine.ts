@@ -198,69 +198,6 @@ export function countSlides(slidesHtml: string): number {
   return m ? m.length : 0;
 }
 
-/** Slide ids (bare slugs) from submitted slide HTML — regex, double-quoted ids (template convention). */
-export function extractSlideIds(slidesHtml: string): string[] {
-  const out: string[] = [];
-  const re = /<div[^>]*\bid="slide-([^"]+)"/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(slidesHtml)) !== null) out.push(m[1]);
-  return out;
-}
-
-/** Nav targets (bare slugs) from submitted nav HTML — regex, double-quoted attrs (template convention). */
-export function extractNavTargets(navHtml: string): string[] {
-  const out: string[] = [];
-  const re = /data-slide="([^"]+)"/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(navHtml)) !== null) out.push(m[1]);
-  return out;
-}
-
-/**
- * Cheap structural precheck on the submitted strings (fast-fail BEFORE the
- * validator roundtrip): duplicate slide ids, duplicate nav targets, nav↔slide
- * 1:1 in both directions. Regex-lenient by design — single-quoted attrs are
- * missed here and caught by the validate service (html5lib DOM truth), so
- * the precheck can never wrongly reject, only save a cycle. Single source of
- * truth stays validate.py; this is the fast subset.
- */
-export function navSlideViolation(
-  navHtml: string,
-  slidesHtml: string,
-): string | null {
-  const ids = extractSlideIds(slidesHtml);
-  const targets = extractNavTargets(navHtml);
-  const dupIds = duplicates(ids);
-  if (dupIds.length > 0) {
-    return `duplicate slide ids (goToSlide only ever finds the first): ${dupIds.join(", ")}`;
-  }
-  const dupTargets = duplicates(targets);
-  if (dupTargets.length > 0) {
-    return `duplicate nav data-slide values: ${dupTargets.join(", ")}`;
-  }
-  const idSet = new Set(ids);
-  const missing = targets.filter((t) => !idSet.has(t));
-  if (missing.length > 0) {
-    return `nav data-slide with no matching slide id slide-<slug>: ${missing.join(", ")} (ids carry the slide- prefix)`;
-  }
-  const targetSet = new Set(targets);
-  const orphan = ids.filter((id) => !targetSet.has(id));
-  if (orphan.length > 0) {
-    return `slide id with no matching nav item (nav↔slide must be 1:1): ${orphan.join(", ")}`;
-  }
-  return null;
-}
-
-function duplicates(values: string[]): string[] {
-  const seen = new Set<string>();
-  const dupes = new Set<string>();
-  for (const v of values) {
-    if (seen.has(v)) dupes.add(v);
-    seen.add(v);
-  }
-  return [...dupes];
-}
-
 export function buildViolation(
   ctx: SlideDeckContext,
   content: DeckContent,
@@ -291,29 +228,6 @@ export function buildViolation(
   }
   if (content.slidesHtml.length > 1_000_000) {
     return `slidesHtml too large (${content.slidesHtml.length} > 1000000 chars)`;
-  }
-  const slideCount = countSlides(content.slidesHtml);
-  if (slideCount === 0) {
-    return "slidesHtml contains no <div class='slide'> — every topic is one slide div";
-  }
-  if (!/data-slide=/.test(content.navHtml)) {
-    return "navHtml contains no data-slide attribute — every nav-item needs data-slide matching a slide id";
-  }
-  const navSlide = navSlideViolation(content.navHtml, content.slidesHtml);
-  if (navSlide) {
-    return `${navSlide} — fix navHtml/slidesHtml before building`;
-  }
-  // Plan conformance (when the plan ceremony was used): every built slide
-  // was planned. Missing planned slides are allowed (trimming); unplanned
-  // slides are drift — replan first (slide_deck_plan is legal from
-  // planning|writing|fixing).
-  if (ctx.plannedSlides.length > 0) {
-    const ids = extractSlideIds(content.slidesHtml);
-    const planSet = new Set(ctx.plannedSlides);
-    const unplanned = ids.filter((id) => !planSet.has(id));
-    if (unplanned.length > 0) {
-      return `slide ids not in the recorded plan: ${unplanned.join(", ")} — record them with slide_deck_plan first, or remove them from slidesHtml`;
-    }
   }
   if (!/\.(html?|htm)$/i.test(content.outPath)) {
     return `outPath must end in .html (got ${content.outPath})`;
@@ -440,7 +354,7 @@ export const slideDeckMachine = setup({
         deck: {
           title: event.title,
           subtitle: event.subtitle,
-          slideCount: countSlides(event.slidesHtml),
+          slideCount: 0,
         },
         outPath: event.outPath,
         errors: [],
@@ -459,11 +373,15 @@ export const slideDeckMachine = setup({
       if (!("error" in event)) return {};
       return { errors: failureOf((event as { error: unknown }).error).errors };
     }),
-    validateDone: assign(({ context }) => {
+    validateDone: assign(({ context, event }) => {
       // onDone of validateService; outPath evidence already in context
-      // (set by buildDone) — recorded into builds history
+      // (set by buildDone) — recorded into builds history. slideCount is
+      // the validator's DOM count, not a regex estimate.
+      if (!("output" in event)) return {};
       const outPath = context.outPath ?? "";
+      const slideCount = (event as { output: ValidateServiceOutput }).output.slideCount;
       return {
+        deck: context.deck ? { ...context.deck, slideCount } : context.deck,
         builds: context.builds.includes(outPath)
           ? context.builds
           : [...context.builds, outPath],

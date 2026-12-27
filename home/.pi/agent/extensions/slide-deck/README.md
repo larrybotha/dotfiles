@@ -85,14 +85,9 @@ checked):
 
 ## Determinism hardening (what is machine-checked)
 
-**Pre-build fail-fast (machine.ts validators — no validator roundtrip):**
-
-- nav↔slide 1:1 in both directions, duplicate slide ids / duplicate nav
-  targets (regex subset, lenient by design — the DOM check stays
-  authoritative)
-- plan conformance: when `slide_deck_plan` recorded a plan, every built
-  slide id must be in it (trimming allowed; unplanned slides are drift —
-  `slide_deck_plan` is legal mid-writing and mid-fix to replan)
+**Pre-build (machine.ts validators — minimal content shape only):** non-empty
+and size-capped title/subtitle/navHtml/slidesHtml, `.html` output path.
+Structural checks live in the validator only.
 
 **Authoritative post-build (validate.py — html5lib DOM truth):**
 
@@ -182,9 +177,9 @@ the `slide_deck_build` tool description:
 node test.ts
 ```
 
-24 machine tests: phases, fast path, service invocation inputs (evidence
+20 machine tests: phases, fast path, service invocation inputs (evidence
 chain: build output → validate input), deck-vs-infra failure routing,
 attempt cap + RESET, in-flight illegality, RESET-wins-during-pipeline,
-rebuild/new-deck from `done`, unwired-stub guard, nav↔slide prebuild
-fast-fail (duplicates/missing/orphan), plan conformance (unplanned
-rejected, trimming allowed), replan legality from writing/fixing. No LLM.
+rebuild/new-deck from `done`, unwired-stub guard, minimal content checks
+(structural checks delegated to the validator), replan legality from
+writing/fixing. No LLM.

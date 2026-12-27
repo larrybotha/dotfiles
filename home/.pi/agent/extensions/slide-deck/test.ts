@@ -14,10 +14,7 @@ import {
 	type BuildServiceInput,
 	type BuildServiceOutput,
 	countSlides,
-	extractNavTargets,
-	extractSlideIds,
 	initialContext,
-	navSlideViolation,
 	planViolation,
 	researchViolation,
 	type SlideDeckContext,
@@ -395,8 +392,7 @@ await ok("buildViolation: readable reasons for every rejected shape", () => {
 	assert.match(String(buildViolation(ctx, { ...CONTENT, title: "" })), /title is empty/);
 	assert.match(String(buildViolation(ctx, { ...CONTENT, subtitle: "" })), /subtitle is empty/);
 	assert.match(String(buildViolation(ctx, { ...CONTENT, navHtml: "" })), /navHtml is empty/);
-	assert.match(String(buildViolation(ctx, { ...CONTENT, navHtml: "<nav/>" })), /no data-slide/);
-	assert.match(String(buildViolation(ctx, { ...CONTENT, slidesHtml: "<p>no slides</p>" })), /no <div class='slide'>/);
+	assert.match(String(buildViolation(ctx, { ...CONTENT, slidesHtml: "" })), /slidesHtml is empty/);
 	assert.match(String(buildViolation(ctx, { ...CONTENT, outPath: "/tmp/deck.txt" })), /\.html/);
 	assert.match(
 		String(buildViolation(ctx, { ...CONTENT, slidesHtml: "<div>".repeat(600_000) })),
@@ -405,6 +401,19 @@ await ok("buildViolation: readable reasons for every rejected shape", () => {
 	const capped: SlideDeckContext = { ...ctx, validateAttempts: LIMITS.maxValidateAttempts };
 	assert.match(String(buildViolation(capped, CONTENT)), /attempts exhausted/);
 	assert.equal(buildViolation(ctx, CONTENT), null);
+});
+
+await ok("buildViolation: structural checks are delegated to the validator", () => {
+	const ctx = initialContext(LIMITS);
+	assert.equal(
+		buildViolation(ctx, { ...CONTENT, navHtml: "<nav/>", slidesHtml: "<p>no slides</p>" }),
+		null,
+	);
+	assert.equal(
+		buildViolation({ ...ctx, plannedSlides: ["z"] }, CONTENT),
+		null,
+	);
+	assert.match(String(buildViolation(ctx, { ...CONTENT, navHtml: "   " })), /navHtml is empty/);
 });
 
 await ok("unwired machine: entering building lands in fixing with a readable error", async () => {
@@ -417,50 +426,7 @@ await ok("unwired machine: entering building lands in fixing with a readable err
 	assert.match(a.getSnapshot().context.errors[0], /not wired/);
 });
 
-// --- prebuild fast-fail (nav↔slide 1:1, duplicates, plan conformance) ----------
-
-await ok("extract helpers: ids/targets via regex; single-quoted attrs missed (validate owns those)", () => {
-	assert.deepEqual(extractSlideIds(CONTENT.slidesHtml), ["a"]);
-	assert.deepEqual(extractNavTargets(CONTENT.navHtml), ["a"]);
-	// single-quoted attrs: precheck-lenient (missed), validate.py authoritative
-	assert.deepEqual(extractNavTargets("<a data-slide='b'>x</a>"), []);
-});
-
-await ok("navSlideViolation: duplicates, missing, orphan — readable reasons", () => {
-	assert.match(String(navSlideViolation('<a data-slide="a">x</a>', '<div id="slide-a"></div><div id="slide-a"></div>')), /duplicate slide ids/);
-	assert.match(String(navSlideViolation('<a data-slide="a"></a><a data-slide="a"></a>', '<div id="slide-a"></div>')), /duplicate nav data-slide/);
-	assert.match(String(navSlideViolation('<a data-slide="ghost">x</a>', CONTENT.slidesHtml)), /no matching slide id/);
-	assert.match(String(navSlideViolation(CONTENT.navHtml, '<div id="slide-a"></div><div id="slide-b"></div>')), /no matching nav item/);
-	assert.equal(navSlideViolation(CONTENT.navHtml, CONTENT.slidesHtml), null);
-});
-
-await ok("buildViolation: nav↔slide mismatch rejected BEFORE the Docker roundtrip", () => {
-	const ctx = initialContext(LIMITS);
-	const reason = buildViolation(ctx, {
-		...CONTENT,
-		navHtml: '<a class="nav-item" data-slide="ghost">Ghost</a>',
-	});
-	assert.match(String(reason), /no matching slide id/);
-	assert.match(String(reason), /fix navHtml\/slidesHtml before building/);
-});
-
-await ok("plan conformance: unplanned slide rejected; trimming (subset) allowed", () => {
-	const ctx: SlideDeckContext = { ...initialContext(LIMITS), plannedSlides: ["a", "b"] };
-	const reason = buildViolation(ctx, {
-		...CONTENT,
-		navHtml:
-			'<a class="nav-item" data-slide="a">A</a><a class="nav-item" data-slide="c">C</a>',
-		slidesHtml:
-			'<div class="slide" id="slide-a"><p>x</p></div><div class="slide" id="slide-c"><p>y</p></div>',
-	});
-	assert.match(String(reason), /not in the recorded plan/);
-	assert.match(String(reason), /plan: c —/);
-	// planned a+b, built only a: trimming is legal drift
-	const trimmed = buildViolation(ctx, CONTENT);
-	assert.equal(trimmed, null);
-	// no plan recorded (fast path): no conformance check
-	assert.equal(buildViolation(initialContext(LIMITS), CONTENT), null);
-});
+// --- authoring replan ------------------------------------------------------------
 
 await ok("PLAN_DONE replans from writing and fixing (plan is load-bearing)", async () => {
 	const stubs = makeStubs({

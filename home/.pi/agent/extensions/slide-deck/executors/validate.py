@@ -92,6 +92,8 @@ def validate(path: str) -> bool:
         print(f"! {msg}")
 
     slides = soup.find_all("div", class_="slide")
+    if not slides:
+        err("No <div class='slide'> found")
 
     # 1. All slides inside <div class="main">
     main = soup.find("div", class_="main")
