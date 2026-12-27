@@ -38,12 +38,7 @@ import type {
 	AgentToolUpdateCallback,
 	ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
-import {
-	type AutocompleteItem,
-	type AutocompleteProvider,
-	type AutocompleteSuggestions,
-	Text,
-} from "@earendil-works/pi-tui";
+import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import {
 	createActor,
@@ -83,11 +78,8 @@ const LIMITS: SlideDeckLimits = {
 };
 /** Per-executor timeout (first dependency install can take a few minutes). */
 const SCRIPT_TIMEOUT_MS = intEnv("SLIDE_DECK_SCRIPT_TIMEOUT_MS", 300_000);
-/** Whole-pipeline settle timeout (build + validate run sequentially). */
-const SETTLE_TIMEOUT_MS = intEnv(
-	"SLIDE_DECK_SETTLE_TIMEOUT_MS",
-	SCRIPT_TIMEOUT_MS * 2 + 60_000,
-);
+/** Whole-pipeline settle timeout: build + validate run sequentially. */
+const SETTLE_TIMEOUT_MS = SCRIPT_TIMEOUT_MS * 2 + 60_000;
 const INSPECT_PORT = (() => {
 	const n = intEnv("SLIDE_DECK_INSPECT_PORT", 8083);
 	return n < 65536 ? n : 8083;
@@ -102,8 +94,7 @@ const BUILD_SCRIPT = join(EXEC_DIR, "build.mjs");
 const VALIDATE_SCRIPT = join(EXEC_DIR, "validate.py");
 const DECKS_DIR = join(EXT_DIR, "decks");
 
-const LOG_DIR =
-	process.env.SLIDE_DECK_LOG_DIR ?? join(homedir(), ".cache", "slide-deck");
+const LOG_DIR = join(homedir(), ".cache", "slide-deck");
 
 /** Best-effort diagnostics log; never throws, never blocks a tool. */
 function log(level: "INFO" | "WARN" | "ERROR", msg: string) {
@@ -160,17 +151,10 @@ let uiCtx: {
 /** Footer status is opt-in: toggle with '/slidedeck footer' (or SLIDE_DECK_FOOTER=1). */
 let statusEnabled = process.env.SLIDE_DECK_FOOTER === "1";
 
-/**
- * Session reset telemetry — lives outside the machine so RESET cannot
- * clear it. Process-lifetime only: not branch-restored, session restart
- * starts a clean count. Enforced nowhere; surfaced in statusLine/statusText.
- */
-const sessionStats = { resets: 0 };
-
 /** Compact live status for the TUI footer. */
 function statusText(c: SlideDeckContext): string {
 	const deck = c.deck ? c.deck.title : "no deck";
-	return `slide-deck ${stateValue()} · ${deck} · failed validations ${c.validateAttempts}/${c.limits.maxValidateAttempts} · builds ${c.builds.length}${sessionStats.resets > 0 ? ` · resets ${sessionStats.resets}` : ""}`;
+	return `slide-deck ${stateValue()} · ${deck} · failed validations ${c.validateAttempts}/${c.limits.maxValidateAttempts} · builds ${c.builds.length}`;
 }
 
 function refreshStatus() {
@@ -509,7 +493,6 @@ function statusLine(ctx: SlideDeckContext): string {
 	const parts = [
 		`Machine state: ${stateValue()}.`,
 	];
-	if (sessionStats.resets > 0) parts.push(`Resets this session: ${sessionStats.resets}.`);
 	if (ctx.deck)
 		parts.push(
 			`Deck: "${ctx.deck.title}" (${ctx.deck.slideCount} slides) -> ${ctx.outPath ?? "?"}.`,
@@ -588,58 +571,6 @@ function resolveDeckPath(
 // Extension
 // ---------------------------------------------------------------------------
 
-const SUBCOMMANDS: { value: string; description: string }[] = [
-	{ value: "status", description: "show deck workflow state" },
-	{ value: "footer", description: "toggle live footer status line" },
-	{ value: "viz", description: "attach the Stately inspector (live visualisation)" },
-];
-
-/** Tab completion for '/slidedeck <subcommand>' (delegates to current provider otherwise). */
-function createSlideDeckAutocomplete(
-	current: AutocompleteProvider,
-): AutocompleteProvider {
-	return {
-		async getSuggestions(
-			lines,
-			cursorLine,
-			cursorCol,
-			options,
-		): Promise<AutocompleteSuggestions | null> {
-			const line = lines[cursorLine] ?? "";
-			const before = line.slice(0, cursorCol);
-			const m = /^\/slidedeck ?([a-z]*)$/.exec(before);
-			if (!m)
-				return current.getSuggestions(lines, cursorLine, cursorCol, options);
-			const typed = m[1] ?? "";
-			const items: AutocompleteItem[] = SUBCOMMANDS.filter((s) =>
-				s.value.startsWith(typed),
-			).map((s) => ({
-				value: s.value,
-				label: s.value,
-				description: s.description,
-			}));
-			if (items.length === 0)
-				return current.getSuggestions(lines, cursorLine, cursorCol, options);
-			return { items, prefix: typed };
-		},
-		applyCompletion(lines, cursorLine, cursorCol, item, prefix) {
-			return current.applyCompletion(
-				lines,
-				cursorLine,
-				cursorCol,
-				item,
-				prefix,
-			);
-		},
-		shouldTriggerFileCompletion(lines, cursorLine, cursorCol) {
-			return (
-				current.shouldTriggerFileCompletion?.(lines, cursorLine, cursorCol) ??
-				true
-			);
-		},
-	};
-};
-
 /** Editorial content rules (prompt-side ownership — structural checks are machine-side). */
 const CONTENT_RULES = `Content rules (editorial wording is yours; structure is machine-checked):
 - Read ${join(EXT_DIR, "templates", "sidebar-deck.html")} first: every CSS class, layout, and JS hook is there — copy its nesting patterns exactly.
@@ -659,15 +590,6 @@ export default function (pi: ExtensionAPI) {
 			if (!r.ok) log("ERROR", `inspector not started: ${r.message}`);
 		}
 		reconstructState(ctx);
-		if (
-			ctx.mode === "tui" &&
-			typeof (ctx.ui as never as { addAutocompleteProvider?: unknown })
-				.addAutocompleteProvider === "function"
-		) {
-			ctx.ui.addAutocompleteProvider((current) =>
-				createSlideDeckAutocomplete(current),
-			);
-		}
 	});
 	pi.on("session_tree", async (_event, ctx) => {
 		uiCtx = ctx as never;
@@ -894,11 +816,10 @@ export default function (pi: ExtensionAPI) {
 				const ctx = getActor().getSnapshot().context;
 				const prior = `deck ${ctx.deck ? `"${ctx.deck.title}"` : "none"}, failed validations ${ctx.validateAttempts}/${ctx.limits.maxValidateAttempts}, builds ${ctx.builds.length}, machine state ${stateValue()}`;
 				getActor().send({ type: "RESET" });
-				sessionStats.resets++; // survives RESET
 				log("INFO", `reset (was: ${prior})`);
 				return {
 					content: text(
-						`Deck state cleared (was: ${prior}). Resets this session: ${sessionStats.resets}.\n${statusLine(getActor().getSnapshot().context)}`,
+						`Deck state cleared (was: ${prior}).\n${statusLine(getActor().getSnapshot().context)}`,
 					),
 					details: detailsFor("reset"),
 				};

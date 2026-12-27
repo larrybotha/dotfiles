@@ -154,7 +154,6 @@ be a `uv`-runnable PEP 723 script):
 | ----------------------------------- | ------------------ | ------------------------------- |
 | `SLIDE_DECK_MAX_VALIDATE_ATTEMPTS`  | 8                  | Per-deck failed-validation cap  |
 | `SLIDE_DECK_SCRIPT_TIMEOUT_MS`      | 300000             | Per-executor timeout            |
-| `SLIDE_DECK_SETTLE_TIMEOUT_MS`      | 2×script + 60s     | Whole-pipeline settle timeout   |
 | `SLIDE_DECK_EXEC_DIR`               | `executors/`       | Executor dir (swappable)        |
 | `SLIDE_DECK_INSPECT_PORT`           | 8083               | Stately inspector port          |
 | `SLIDE_DECK_INSPECT`                | —                  | Attach inspector at session start |
