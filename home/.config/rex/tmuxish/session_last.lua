@@ -1,4 +1,4 @@
-rex.action({
+return {
 	name = "session_last",
 	title = "Last Session",
 	run = function(ctx)
@@ -23,8 +23,4 @@ rex.action({
 			block_id = r.block_id,
 		}
 	end,
-})
-
-rex.bind("ctrl+s>shift+l", "session_last")
-
-return {}
+}

@@ -22,7 +22,7 @@ local function float_layer(window)
 	end
 end
 
-rex.action({
+return {
 	name = "toggle_float",
 	title = "Toggle floating pane",
 	run = function(ctx)
@@ -51,6 +51,4 @@ rex.action({
 			},
 		}))
 	end,
-})
-
-rex.bind("ctrl+s>shift+8", "toggle_float")
+}
