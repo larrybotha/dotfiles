@@ -1,7 +1,7 @@
 # mermaid
 
-State-machine-enforced Mermaid diagram workflow for pi: validate-gated
-rendering and embedding. The native render pipeline (mmdc + beautiful-mermaid)
+State-machine-enforced Mermaid diagram workflow for pi (flowchart, sequence,
+erDiagram/ERD, class, state): validate-gated rendering and embedding. The native render pipeline (mmdc + beautiful-mermaid)
 ships with this extension in `executors/` — a swappable implementation detail
 like web-search's backend; the workflow itself lives in an XState machine.
 

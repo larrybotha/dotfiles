@@ -968,9 +968,9 @@ export default function (pi: ExtensionAPI) {
     name: "mermaid_validate",
     label: "Mermaid validate",
     exposure: "codemode",
-    namespace: { name: "mermaid", description: "Mermaid diagram workflow: validate, render, embed, reset" },
+    namespace: { name: "mermaid", description: "Mermaid diagrams (flowchart, sequence, erDiagram/ERD, class, state): validate, render, embed, reset" },
     description:
-      "Validate a Mermaid diagram and move the workflow to `validated` (returns the ASCII preview). " +
+      "Validate a Mermaid diagram (flowchart, sequence, erDiagram/ERD, class, state) and move the workflow to `validated` (returns the ASCII preview). " +
       "Only a validated source (same path, unchanged content) can be rendered or embedded. " +
       "The workflow tracks one diagram at a time — validating another diagram switches the tracked source. " +
       `Failed validations are capped (${LIMITS.maxValidateAttempts}); mermaid_reset clears state. ` +
@@ -1188,9 +1188,9 @@ export default function (pi: ExtensionAPI) {
     name: "mermaid_render",
     label: "Mermaid render",
     exposure: "codemode",
-    namespace: { name: "mermaid", description: "Mermaid diagram workflow: validate, render, embed, reset" },
+    namespace: { name: "mermaid", description: "Mermaid diagrams (flowchart, sequence, erDiagram/ERD, class, state): validate, render, embed, reset" },
     description:
-      "Render the validated diagram to SVG or PNG (host tools; format follows the outPath extension). Only legal for the source " +
+      "Render the validated Mermaid diagram (flowchart, sequence, erDiagram/ERD, class, state) to SVG or PNG (host tools; format follows the outPath extension). Only legal for the source " +
       "that last passed mermaid_validate, with unchanged content — an edit invalidates the pass (re-validate). " +
       "outPath optional: omitted, the extension places the render in its out dir (deterministic default — " +
       "pass outPath only when the render belongs at a specific location). " +
@@ -1358,9 +1358,9 @@ export default function (pi: ExtensionAPI) {
     name: "mermaid_embed",
     label: "Mermaid embed",
     exposure: "codemode",
-    namespace: { name: "mermaid", description: "Mermaid diagram workflow: validate, render, embed, reset" },
+    namespace: { name: "mermaid", description: "Mermaid diagrams (flowchart, sequence, erDiagram/ERD, class, state): validate, render, embed, reset" },
     description:
-      "Embed the validated diagram into a Markdown file as a fenced mermaid block. Only legal for the source " +
+      "Embed the validated Mermaid diagram (flowchart, sequence, erDiagram/ERD, class, state) into a Markdown file as a fenced mermaid block. Only legal for the source " +
       "that last passed mermaid_validate, with unchanged content — an edit invalidates the pass (re-validate). " +
       "Idempotent: a block with the same source marker is replaced, not duplicated. " +
       "Optional `after`: insert after the last line containing that text (default: append at end of file).",
@@ -1542,7 +1542,7 @@ export default function (pi: ExtensionAPI) {
     name: "mermaid_reset",
     label: "Mermaid reset",
     exposure: "codemode",
-    namespace: { name: "mermaid", description: "Mermaid diagram workflow: validate, render, embed, reset" },
+    namespace: { name: "mermaid", description: "Mermaid diagrams (flowchart, sequence, erDiagram/ERD, class, state): validate, render, embed, reset" },
     description: "Clear the mermaid workflow state machine and start over.",
     parameters: Type.Object({}),
 
