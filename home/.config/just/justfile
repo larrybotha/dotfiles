@@ -1,18 +1,3 @@
-default:
-    @just --list
-
-update:
-    ~/.scripts/deps/.brew
-    ~/.scripts/deps/.nvim
-    ~/.scripts/deps/.python
-    just -g update-nnn-plugins
-
-update-all:
-    ~/.scripts/deps/.all
-
-update-only file:
-    ~/.scripts/deps/.{{ file }}
-
 vectorcode-db-start:
     #!/usr/bin/env bash
 
@@ -32,21 +17,7 @@ vectorcode-db-stop:
     cd ~/.config/vectorcode
 
     docker compose down
+mod update
 
-update-nnn-plugins:
-    #!/usr/bin/env bash
-
-    set -euo pipefail
-
-    url="https://raw.githubusercontent.com/jarun/nnn/master/plugins/getplugs"
-
-    if curl -fsSL --connect-timeout 5 --max-time 10 "$url" \
-        -o /dev/null 2>&1; then
-      echo "internet available to update nnn plugins..."
-    else
-      echo "cannot reach GitHub - check internet connection"
-      exit 1
-    fi
-
-    rm -rf "$HOME/.config/nnn/plugins"
-    curl -Ls "$url" | sh
+default:
+    @just -g --list --list-submodules
