@@ -1,22 +1,3 @@
-vectorcode-db-start:
-    #!/usr/bin/env bash
-
-    cd ~/.config/vectorcode
-
-    # if container running, indicate so, otherwise start it
-    if test [[ docker ps -q --filter "name=vectorcode_chromadb" ]]; then
-      echo "ChromaDB container already running"
-    else
-      echo "Starting vector code ChromaDB container..."
-      docker compose up -d
-      echo "vectorcode ChromaDB container started successfully"
-    fi
-
-vectorcode-db-stop:
-    #!/usr/bin/env bash
-    cd ~/.config/vectorcode
-
-    docker compose down
 mod update
 
 default:
