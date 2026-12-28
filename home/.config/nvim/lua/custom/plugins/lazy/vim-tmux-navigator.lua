@@ -5,10 +5,10 @@
 local passthrough_programs = { "lazygit" }
 
 local directions = {
-	h = { vim = "Left" },
-	j = { vim = "Down" },
-	k = { vim = "Up" },
-	l = { vim = "Right" },
+	h = { pane = "left", vim = "Left" },
+	j = { pane = "down", vim = "Down" },
+	k = { pane = "up", vim = "Up" },
+	l = { pane = "right", vim = "Right" },
 }
 
 local function is_passthrough(bufname)
@@ -21,7 +21,22 @@ local function is_passthrough(bufname)
 	return false
 end
 
---- Navigate to an adjacent Neovim split, or tmux pane
+--- Forward navigation to Rex when wincmd could not move.
+---@param direction string Rex focus direction (left/right/up/down)
+local function focus_rex_pane(direction)
+	local block = vim.env.REX_BLOCK
+
+	if not block or block == "" or (vim.env.TMUX or "") ~= "" then
+		return
+	end
+
+	local ok, proc = pcall(vim.system, { "rex", "focus", direction, "-s", block }, { text = true })
+	if ok then
+		proc:wait()
+	end
+end
+
+--- Navigate to an adjacent Neovim split, tmux pane, or Rex pane.
 ---@param key string Direction key (h/j/k/l)
 local function navigate_or_passthrough(key)
 	local direction = directions[key]
@@ -31,12 +46,10 @@ local function navigate_or_passthrough(key)
 			-- Send raw key to the terminal program via its pty channel.
 			-- nvim_feedkeys doesn't reliably reach terminal programs from t-mode callbacks.
 			local chan = vim.bo.channel
-
 			if chan and chan > 0 then
 				-- Ctrl+letter = ASCII(letter) - 96 (e.g. C-h = 104-96 = 8)
 				vim.api.nvim_chan_send(chan, string.char(string.byte(key) - 96))
 			end
-
 			return
 		end
 
@@ -45,7 +58,12 @@ local function navigate_or_passthrough(key)
 			vim.cmd("stopinsert")
 		end
 
+		local win = vim.api.nvim_get_current_win()
 		vim.cmd("TmuxNavigate" .. direction.vim)
+
+		if vim.api.nvim_get_current_win() == win then
+			focus_rex_pane(direction.pane)
+		end
 	end
 end
 
