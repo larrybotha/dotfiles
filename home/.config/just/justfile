@@ -1,3 +1,4 @@
+mod pane-show
 mod update
 
 default:

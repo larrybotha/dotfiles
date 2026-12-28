@@ -1,0 +1,9 @@
+default:
+    @just --list
+
+# Open a rendered text or raster image artifact in a new Rex split pane.
+image file label="":
+    @cd {{quote(invocation_directory())}} && exec {{quote(source_directory() + "/pane-show")}} split image {{quote(file)}} {{quote(label)}}
+
+text file label="":
+    @cd {{quote(invocation_directory())}} && exec {{quote(source_directory() + "/pane-show")}} split text {{quote(file)}} {{quote(label)}}

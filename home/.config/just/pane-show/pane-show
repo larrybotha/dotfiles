@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -eu
+
+die() { echo "pane-show: $*" >&2; exit 1; }
+
+usage() {
+  die "usage: pane-show show MODE ABSFILE | pane-show split MODE FILE [LABEL]"
+}
+
+need() {
+  command -v "$1" >/dev/null 2>&1 || die "$1 not in PATH"
+}
+
+check_mode() {
+  case $1 in text | image) ;; *) die "invalid mode: $1" ;; esac
+}
+
+check_artifact() {
+  check_mode "$1"
+  [ -f "$2" ] && [ -r "$2" ] || die "not a readable regular file: $2"
+}
+
+need_viewer() {
+  if [ "$1" = text ]; then
+    need less
+  else
+    need kitten
+  fi
+}
+
+view() {
+  mode=$1 file=$2
+  check_artifact "$mode" "$file"
+  case $file in /*) ;; *) die "path must be absolute: $file" ;; esac
+  [ -t 0 ] && [ -t 1 ] || die "stdin/stdout must be a TTY"
+  need_viewer "$mode"
+
+  if [ "$mode" = text ]; then
+    exec less -R -S -- "$file"
+  fi
+
+  err=$(kitten icat --detect-support --detection-timeout=3 2>&1 >/dev/null) ||
+    die "terminal did not confirm Kitty graphics${err:+: $err}"
+
+  icat_args=(--transfer-mode=stream --fit=width --scale-up=yes --align=center)
+  if [ -n "${REX_BLOCK:-}" ] && command -v rex >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    # Rex spawns the command before applying the pane's final layout size, so a
+    # fresh pane can still report the default 80x24 to the child. Poll the
+    # server's block size until it settles, then tell icat explicitly.
+    sleep 0.15
+    prev=""
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      size=$(rex block call -b "$REX_BLOCK" size 2>/dev/null) || break
+      cur=$(printf '%s\n' "$size" | jq -r '"\(.columns) \(.rows) \(.cell_width_px) \(.cell_height_px)"' 2>/dev/null) || break
+      if [ -n "$cur" ] && [ "$cur" = "$prev" ]; then
+        read -r cols rows cw ch <<EOF_SIZE
+$cur
+EOF_SIZE
+        if [ "$cols" -gt 0 ] && [ "$rows" -gt 0 ] && [ "$cw" -gt 0 ] && [ "$ch" -gt 0 ]; then
+          icat_args+=(--use-window-size "${cols},${rows},$((cols * cw)),$((rows * ch))")
+        fi
+        break
+      fi
+      prev=$cur
+      sleep 0.1
+    done
+  fi
+  exec kitten icat "${icat_args[@]}" --stdin=no -- "$file"
+}
+
+open_split() {
+  mode=$1 file=$2 label=${3-}
+  check_artifact "$mode" "$file"
+  file=$(realpath "$file") || die "cannot resolve path: $file"
+  need rex
+  need jq
+  need_viewer "$mode"
+  script=$(realpath "$0") || die "cannot resolve viewer path"
+  [ -x "$script" ] || die "viewer unavailable: $script"
+
+  args=(--keep-open --json --focus=false)
+  [ -z "${REX_BLOCK:-}" ] || args+=(-b "$REX_BLOCK")
+  [ -z "$label" ] || args+=(--label "$label")
+
+  raw=$(rex split "${args[@]}" -- "$script" show "$mode" "$file") ||
+    die "rex split failed; in a target TTY run: $script show $mode $file"
+  block=$(printf '%s\n' "$raw" | jq -er '.block_ids[0] // empty' 2>/dev/null) ||
+    die "no block ID in rex split output"
+  printf '%s\n' "$block"
+}
+
+case ${1-} in
+show)
+  [ "$#" -eq 3 ] || usage
+  view "$2" "$3"
+  ;;
+split)
+  [ "$#" -eq 3 ] || [ "$#" -eq 4 ] || usage
+  open_split "$2" "$3" "${4-}"
+  ;;
+*)
+  usage
+  ;;
+esac
