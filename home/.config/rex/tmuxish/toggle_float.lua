@@ -1,14 +1,8 @@
+local pane_utils = require("pane_utils")
+
 local LABEL = "float"
 local SHELL = "com.superlogical.terminal.shell"
 local BOUNDS = { 0.1, 0.1, 0.8, 0.8 }
-
-local function active_window(view)
-	for _, window in ipairs(view.windows or {}) do
-		if window.window_id == view.active_window_id then
-			return window
-		end
-	end
-end
 
 local function float_layer(window)
 	for _, layer in ipairs(window.layers or {}) do
@@ -28,7 +22,7 @@ return {
 	run = function(ctx)
 		local session_id = ctx.session_id
 		local view = assert(rex.session.view({ session_id = session_id }))
-		local window = assert(active_window(view), "no active window")
+		local window = assert(pane_utils.active_window(view), "no active window")
 
 		local layer = float_layer(window)
 		if layer then
