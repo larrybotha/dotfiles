@@ -4,38 +4,48 @@
 -- term:// buffer path (e.g. term:///path/lazygit matches "lazygit").
 local passthrough_programs = { "lazygit" }
 
---- Navigate to the adjacent vim split or tmux pane.
---- In terminal mode: exits terminal mode first, then navigates.
---- For passthrough programs: sends the raw key to the terminal instead.
----@param key string Direction key (h/j/k/l)
----@param nav_cmd string Vim command (TmuxNavigateLeft etc.)
-local function navigate_or_passthrough(key, nav_cmd)
-	return function()
-		local bufname = vim.api.nvim_buf_get_name(0)
-		local is_passthrough = false
+local directions = {
+	h = { vim = "Left" },
+	j = { vim = "Down" },
+	k = { vim = "Up" },
+	l = { vim = "Right" },
+}
 
-		for _, proc_name in ipairs(passthrough_programs) do
-			if bufname:match(proc_name) then
-				is_passthrough = true
-				break
-			end
+local function is_passthrough(bufname)
+	for _, name in ipairs(passthrough_programs) do
+		if bufname:find(name, 1, true) then
+			return true
 		end
+	end
 
-		if is_passthrough then
+	return false
+end
+
+--- Navigate to an adjacent Neovim split, or tmux pane
+---@param key string Direction key (h/j/k/l)
+local function navigate_or_passthrough(key)
+	local direction = directions[key]
+
+	return function()
+		if is_passthrough(vim.api.nvim_buf_get_name(0)) then
 			-- Send raw key to the terminal program via its pty channel.
-			-- nvim_feedkeys doesn't reliably reach the terminal program from t-mode callbacks.
+			-- nvim_feedkeys doesn't reliably reach terminal programs from t-mode callbacks.
 			local chan = vim.bo.channel
+
 			if chan and chan > 0 then
 				-- Ctrl+letter = ASCII(letter) - 96 (e.g. C-h = 104-96 = 8)
 				vim.api.nvim_chan_send(chan, string.char(string.byte(key) - 96))
 			end
-		else
-			-- Exit terminal mode first so navigation lands in normal mode
-			if vim.api.nvim_get_mode().mode == "t" then
-				vim.cmd("stopinsert")
-			end
-			vim.cmd(nav_cmd)
+
+			return
 		end
+
+		-- Exit terminal mode first so navigation lands in normal mode.
+		if vim.api.nvim_get_mode().mode == "t" then
+			vim.cmd("stopinsert")
+		end
+
+		vim.cmd("TmuxNavigate" .. direction.vim)
 	end
 end
 
@@ -61,10 +71,9 @@ return {
 			-- prompt. This affects all Neovim terminal types (:terminal, snacks, toggleterm, etc.).
 			vim.g.tmux_navigator_no_mappings = 1
 
-			vim.keymap.set({ "n", "t" }, "<C-h>", navigate_or_passthrough("h", "TmuxNavigateLeft"))
-			vim.keymap.set({ "n", "t" }, "<C-j>", navigate_or_passthrough("j", "TmuxNavigateDown"))
-			vim.keymap.set({ "n", "t" }, "<C-k>", navigate_or_passthrough("k", "TmuxNavigateUp"))
-			vim.keymap.set({ "n", "t" }, "<C-l>", navigate_or_passthrough("l", "TmuxNavigateRight"))
+			for key in pairs(directions) do
+				vim.keymap.set({ "n", "t" }, "<C-" .. key .. ">", navigate_or_passthrough(key))
+			end
 			vim.keymap.set({ "n", "t" }, "<C-\\>", "<cmd>TmuxNavigatePrevious<cr>")
 		end,
 	},
